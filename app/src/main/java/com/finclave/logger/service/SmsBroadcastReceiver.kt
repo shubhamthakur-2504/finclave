@@ -60,10 +60,10 @@ class SmsBroadcastReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        private val BANK_HEADER_REGEX = Regex("^[A-Za-z]{2}-[A-Za-z0-9]{3,}$", RegexOption.IGNORE_CASE)
+        private val BANK_HEADER_REGEX = Regex("^[A-Za-z]{2}-[A-Za-z0-9\\-]{3,}$", RegexOption.IGNORE_CASE)
 
         fun isFinancialSms(sender: String, body: String): Boolean {
-            // 1. Alphanumeric Indian Bank / DLT sender pattern (e.g. VK-HDFCBK, AD-SBIINB)
+            // 1. Alphanumeric Indian Bank / DLT sender pattern (e.g. VK-HDFCBK, AD-SBIINB, ad-centbk-t)
             val matchesHeader = BANK_HEADER_REGEX.matches(sender) ||
                     sender.contains("HDFC", ignoreCase = true) ||
                     sender.contains("SBI", ignoreCase = true) ||
@@ -74,6 +74,7 @@ class SmsBroadcastReceiver : BroadcastReceiver() {
                     sender.contains("BOB", ignoreCase = true) ||
                     sender.contains("UNION", ignoreCase = true) ||
                     sender.contains("CANARA", ignoreCase = true) ||
+                    sender.contains("CENTBK", ignoreCase = true) ||
                     sender.contains("PAYTM", ignoreCase = true)
 
             // 2. Financial keywords in text
