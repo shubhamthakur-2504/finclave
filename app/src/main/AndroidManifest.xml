@@ -47,6 +47,18 @@
             </intent-filter>
         </receiver>
 
+        <!-- Boot Marker: proves whether the listener survives a reboot -->
+        <receiver
+            android:name=".service.BootReceiver"
+            android:exported="true"
+            android:directBootAware="false">
+            <intent-filter android:priority="999">
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
+
         <!-- FileProvider for Sharing Exported Data -->
         <provider
             android:name="androidx.core.content.FileProvider"

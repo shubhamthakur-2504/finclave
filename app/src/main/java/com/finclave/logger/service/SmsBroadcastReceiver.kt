@@ -34,6 +34,9 @@ class SmsBroadcastReceiver : BroadcastReceiver() {
         Log.i(tag, "Received SMS from $sender (financial=$isFinancial, len=${fullBody.length})")
 
         val appContext = context.applicationContext
+        // onReceive returns before the DB write finishes; without this the process can be
+        // killed mid-write and the SMS is silently lost from the corpus.
+        val pendingResult = goAsync()
         scope.launch {
             try {
                 val db = SpikeDatabase.getInstance(appContext)
@@ -55,6 +58,8 @@ class SmsBroadcastReceiver : BroadcastReceiver() {
                 )
             } catch (e: Exception) {
                 Log.e(tag, "Failed to save incoming SMS", e)
+            } finally {
+                pendingResult.finish()
             }
         }
     }

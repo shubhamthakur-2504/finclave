@@ -13,7 +13,7 @@ import com.finclave.logger.data.entity.SmsEntity
 
 @Database(
     entities = [NotificationEntity::class, SmsEntity::class, HealthLogEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class SpikeDatabase : RoomDatabase() {
