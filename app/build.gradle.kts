@@ -15,8 +15,8 @@ android {
         applicationId = "com.finclave.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
 
         // Phones are arm64; x86_64 is for the emulator. Dropping 32-bit halves the native
         // weight of SQLCipher and the OCR model.
@@ -71,6 +71,11 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }
+    sourceSets {
+        // MigrationTestHelper reads the exported schema JSON as assets. Robolectric sees the
+        // debug variant's assets, so they go there (a few KB, debug builds only).
+        getByName("debug").assets.srcDir("$projectDir/schemas")
+    }
 }
 
 ksp {
@@ -120,5 +125,6 @@ dependencies {
     // Runs the real Room database on the JVM (without SQLCipher) to test the ingest pipeline.
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("androidx.test:core:1.6.1")
+    testImplementation("androidx.room:room-testing:$roomVersion")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
 }

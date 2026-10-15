@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import com.finclave.app.data.db.AccountEntity
 import com.finclave.app.data.db.CategoryEntity
 import com.finclave.app.data.db.PayeeEntity
+import com.finclave.app.data.db.TxnKind
 import com.finclave.app.ui.common.CategoryChips
 import com.finclave.app.ui.common.DropdownField
 import com.finclave.app.ui.common.categoriesFor
@@ -145,16 +146,6 @@ fun EditorContent(
                 selectedId = form.categoryId,
                 onSelect = { id -> editor.update { it.copy(categoryId = id) } },
             )
-            if (form.payeeName.isNotBlank() && form.categoryId != null) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        "Always use for ${form.payeeName.trim()}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Switch(checked = form.rememberCategory, onCheckedChange = { on -> editor.update { it.copy(rememberCategory = on) } })
-                }
-            }
         }
 
         Column {
@@ -171,6 +162,21 @@ fun EditorContent(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 4.dp, top = 4.dp),
             )
+        }
+
+        val meaningful = form.categoryId != null || (form.kind != TxnKind.SPEND && form.kind != TxnKind.INCOME)
+        if (form.payeeName.isNotBlank() && meaningful) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.weight(1f)) {
+                    Text("Always do this for ${form.payeeName.trim()}", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "Their future payments, and ones not yet reviewed, get the same category and type.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = form.rememberCategory, onCheckedChange = { on -> editor.update { it.copy(rememberCategory = on) } })
+            }
         }
 
         DropdownField(

@@ -65,6 +65,12 @@ data class PayeeEntity(
     /** Applied to new transactions from this payee, so a payee is only ever categorised once. */
     @ColumnInfo(name = "default_category_id") val defaultCategoryId: Long? = null,
     @ColumnInfo(name = "created_at") val createdAt: Long,
+    /**
+     * What payments with this payee usually mean, when it isn't plain spending or income, e.g.
+     * lending to a sister. Stored as the money-out kind and mirrored for money in; see
+     * [com.finclave.app.data.KindRules.forDirection].
+     */
+    @ColumnInfo(name = "default_kind") val defaultKind: TxnKind? = null,
 )
 
 /** One real payee is seen under several UPI IDs and spellings; each is an alias pointing at it. */
@@ -124,6 +130,45 @@ data class TransactionEntity(
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
     /** Soft delete: a deleted transaction must not come back when its statement is imported again. */
     @ColumnInfo(name = "is_deleted") val isDeleted: Boolean = false,
+    /**
+     * True once the user has confirmed or corrected this transaction (anywhere in the app).
+     * Unreviewed transactions are what the Review Inbox works through.
+     */
+    @ColumnInfo(defaultValue = "0") val reviewed: Boolean = false,
+    /** The other half of a transfer between the user's own accounts. */
+    @ColumnInfo(name = "linked_txn_id") val linkedTxnId: Long? = null,
+)
+
+/**
+ * "When the description contains <pattern>, it's <category> / <kind>." For transactions that
+ * have no stable payee: auto-debits, bank charges, card merchants, cheques.
+ * Payee-level defaults live on [PayeeEntity]; both show up together on the Rules screen.
+ */
+@Entity(
+    tableName = "rules",
+    foreignKeys = [
+        ForeignKey(entity = CategoryEntity::class, parentColumns = ["id"], childColumns = ["set_category_id"], onDelete = ForeignKey.SET_NULL),
+    ],
+    indices = [Index("set_category_id")],
+)
+data class RuleEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** Looked for, ignoring case, in the payee name, UPI ID, bank description and note. */
+    val pattern: String,
+    /** Only money out, only money in, or either when null. */
+    val direction: Direction? = null,
+    @ColumnInfo(name = "set_category_id") val setCategoryId: Long? = null,
+    @ColumnInfo(name = "set_kind") val setKind: TxnKind? = null,
+    /** Lower runs first; the first matching rule decides. */
+    val priority: Int,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+)
+
+/** A suggestion the user said no to ("not a transfer", "not Ramesh"), so it is never asked again. */
+@Entity(tableName = "dismissed_suggestions")
+data class DismissedSuggestionEntity(
+    @PrimaryKey val key: String,
+    @ColumnInfo(name = "dismissed_at") val dismissedAt: Long,
 )
 
 /**
@@ -147,6 +192,33 @@ data class RawEventEntity(
     @ColumnInfo(name = "parse_status") val parseStatus: ParseStatus,
     @ColumnInfo(name = "parser_version") val parserVersion: Int,
     @ColumnInfo(name = "transaction_id") val transactionId: Long? = null,
+)
+
+/** The slice of a transaction the suggestion engine needs. */
+data class HistoryRow(
+    val id: Long,
+    @ColumnInfo(name = "amount_paise") val amountPaise: Long,
+    val direction: Direction,
+    val kind: TxnKind,
+    @ColumnInfo(name = "category_id") val categoryId: Long?,
+    @ColumnInfo(name = "payee_id") val payeeId: Long?,
+    @ColumnInfo(name = "occurred_at") val occurredAt: Long,
+)
+
+data class TransferCandidate(
+    @ColumnInfo(name = "debit_id") val debitId: Long,
+    @ColumnInfo(name = "credit_id") val creditId: Long,
+)
+
+/** A payee with what's known about them, for the Payees screen. */
+data class PayeeSummary(
+    @androidx.room.Embedded val payee: PayeeEntity,
+    @ColumnInfo(name = "txn_count") val txnCount: Int,
+    @ColumnInfo(name = "spent_paise") val spentPaise: Long,
+    @ColumnInfo(name = "received_paise") val receivedPaise: Long,
+    @ColumnInfo(name = "last_at") val lastAt: Long?,
+    @ColumnInfo(name = "category_name") val categoryName: String?,
+    @ColumnInfo(name = "category_icon") val categoryIcon: String?,
 )
 
 /** A transaction joined with the names needed to show it in a list. */

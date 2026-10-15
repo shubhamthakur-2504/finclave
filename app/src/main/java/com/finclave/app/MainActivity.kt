@@ -40,6 +40,11 @@ import com.finclave.app.ui.editor.EditorScreen
 import com.finclave.app.ui.editor.EditorViewModel
 import com.finclave.app.ui.home.HomeScreen
 import com.finclave.app.ui.importer.ImportScreen
+import com.finclave.app.ui.inbox.InboxScreen
+import com.finclave.app.ui.payees.PayeeDetailScreen
+import com.finclave.app.ui.payees.PayeeDetailViewModel
+import com.finclave.app.ui.payees.PayeesScreen
+import com.finclave.app.ui.rules.RulesScreen
 import com.finclave.app.ui.settings.SettingsScreen
 import com.finclave.app.ui.theme.FinClaveTheme
 
@@ -82,6 +87,9 @@ private fun FinClaveNavHost() {
                 onImport = { nav.navigate("import") },
                 onCategories = { nav.navigate("categories") },
                 onSettings = { nav.navigate("settings") },
+                onInbox = { nav.navigate("inbox") },
+                onPayees = { nav.navigate("payees") },
+                onRules = { nav.navigate("rules") },
             )
         }
         composable(
@@ -93,6 +101,26 @@ private fun FinClaveNavHost() {
         composable("import") { ImportScreen(onDone = { nav.popBackStack() }) }
         composable("categories") { CategoriesScreen(onBack = { nav.popBackStack() }) }
         composable("settings") { SettingsScreen(onBack = { nav.popBackStack() }) }
+        composable("inbox") {
+            InboxScreen(onBack = { nav.popBackStack() }, onOpen = { id -> nav.navigate("editor?${EditorViewModel.ARG_ID}=$id") })
+        }
+        composable("payees") {
+            PayeesScreen(onBack = { nav.popBackStack() }, onOpen = { id -> nav.navigate("payee/$id") })
+        }
+        composable(
+            route = "payee/{${PayeeDetailViewModel.ARG_ID}}",
+            arguments = listOf(navArgument(PayeeDetailViewModel.ARG_ID) { type = NavType.LongType }),
+        ) {
+            PayeeDetailScreen(
+                onBack = { nav.popBackStack() },
+                onOpenTransaction = { id -> nav.navigate("editor?${EditorViewModel.ARG_ID}=$id") },
+                // The merged-away payee no longer exists: replace its screen with the one it went into.
+                onMerged = { target -> nav.navigate("payee/$target") { popUpTo("payees") } },
+            )
+        }
+        composable("rules") {
+            RulesScreen(onBack = { nav.popBackStack() }, onOpenPayee = { id -> nav.navigate("payee/$id") })
+        }
     }
 }
 

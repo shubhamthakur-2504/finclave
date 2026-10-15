@@ -200,7 +200,7 @@ class TransactionEditor(private val repository: Repository, private val scope: C
             kind = form.kind,
             accountId = form.accountId,
             notes = form.notes.trim().ifEmpty { null },
-            rememberCategoryForPayee = form.rememberCategory,
+            rememberForPayee = form.rememberCategory,
         )
         return if (form.transactionId != null) {
             repository.updateExisting(form.transactionId, input)

@@ -6,6 +6,8 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import com.finclave.app.data.Ingestor
 import com.finclave.app.data.Repository
 import com.finclave.app.data.db.FinClaveDatabase
+import com.finclave.app.data.smart.InboxRepository
+import com.finclave.app.data.smart.RulesRepository
 import com.finclave.app.importer.StatementImporter
 import com.finclave.app.security.AppLock
 import com.finclave.app.security.Prefs
@@ -38,6 +40,8 @@ class AppContainer(context: Context) {
     val ingestor: Ingestor by lazy { Ingestor(database, widgetRefresher) }
     val repository: Repository by lazy { Repository(database, ingestor, widgetRefresher) }
     val statementImporter: StatementImporter by lazy { StatementImporter(context, repository, ingestor) }
+    val inbox: InboxRepository by lazy { InboxRepository(database, widgetRefresher) }
+    val rules: RulesRepository by lazy { RulesRepository(database, widgetRefresher) }
 }
 
 val Context.container: AppContainer get() = (applicationContext as FinClaveApp).container

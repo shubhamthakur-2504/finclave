@@ -10,6 +10,7 @@ import com.finclave.app.data.CashInHand
 import com.finclave.app.data.Repository
 import com.finclave.app.data.Timestamps
 import com.finclave.app.data.Totals
+import com.finclave.app.data.smart.InboxRepository
 import com.finclave.app.data.db.CategoryEntity
 import com.finclave.app.data.db.TxnRow
 import com.finclave.parsers.Direction
@@ -48,7 +49,7 @@ data class HomeState(
 )
 
 @OptIn(ExperimentalCoroutinesApi::class, kotlinx.coroutines.FlowPreview::class)
-class HomeViewModel(private val repository: Repository) : ViewModel() {
+class HomeViewModel(private val repository: Repository, inbox: InboxRepository) : ViewModel() {
 
     private val month = MutableStateFlow(YearMonth.now())
     private val searching = MutableStateFlow(false)
@@ -57,6 +58,10 @@ class HomeViewModel(private val repository: Repository) : ViewModel() {
 
     val categories: StateFlow<List<CategoryEntity>> =
         repository.observeCategories().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Decisions waiting in the Review Inbox. */
+    val reviewCount: StateFlow<Int> =
+        inbox.observe().map { it.cards.size }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     val cash: StateFlow<CashInHand?> =
         repository.observeCashInHand().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -127,7 +132,10 @@ class HomeViewModel(private val repository: Repository) : ViewModel() {
 
     companion object {
         val Factory = viewModelFactory {
-            initializer { HomeViewModel((this[APPLICATION_KEY] as FinClaveApp).container.repository) }
+            initializer {
+                val container = (this[APPLICATION_KEY] as FinClaveApp).container
+                HomeViewModel(container.repository, container.inbox)
+            }
         }
     }
 }

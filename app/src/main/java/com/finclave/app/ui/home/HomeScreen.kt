@@ -29,6 +29,8 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -44,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
@@ -92,11 +95,15 @@ fun HomeScreen(
     onImport: () -> Unit,
     onCategories: () -> Unit,
     onSettings: () -> Unit,
+    onInbox: () -> Unit,
+    onPayees: () -> Unit,
+    onRules: () -> Unit,
     viewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val categories by viewModel.categories.collectAsStateWithLifecycle()
     val cash by viewModel.cash.collectAsStateWithLifecycle()
+    val reviewCount by viewModel.reviewCount.collectAsStateWithLifecycle()
     var picking by remember { mutableStateOf<TxnRow?>(null) }
     var counting by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
@@ -106,7 +113,16 @@ fun HomeScreen(
             if (state.searching) {
                 SearchBar(query = state.query, onQuery = viewModel::setQuery, onClose = { viewModel.setSearching(false) })
             } else {
-                HomeTopBar(onSearch = { viewModel.setSearching(true) }, onImport = onImport, onCategories = onCategories, onSettings = onSettings)
+                HomeTopBar(
+                    reviewCount = reviewCount,
+                    onReview = onInbox,
+                    onSearch = { viewModel.setSearching(true) },
+                    onImport = onImport,
+                    onCategories = onCategories,
+                    onPayees = onPayees,
+                    onRules = onRules,
+                    onSettings = onSettings,
+                )
             }
         },
         floatingActionButton = {
@@ -185,16 +201,34 @@ fun HomeScreen(
 }
 
 @Composable
-private fun HomeTopBar(onSearch: () -> Unit, onImport: () -> Unit, onCategories: () -> Unit, onSettings: () -> Unit) {
+private fun HomeTopBar(
+    reviewCount: Int,
+    onReview: () -> Unit,
+    onSearch: () -> Unit,
+    onImport: () -> Unit,
+    onCategories: () -> Unit,
+    onPayees: () -> Unit,
+    onRules: () -> Unit,
+    onSettings: () -> Unit,
+) {
     var menu by remember { mutableStateOf(false) }
     TopAppBar(
         title = { Text("FinClave", fontWeight = FontWeight.SemiBold) },
         actions = {
+            TextButton(onClick = onReview) {
+                if (reviewCount > 0) {
+                    BadgedBox(badge = { Badge { Text(if (reviewCount > 99) "99+" else reviewCount.toString()) } }) { Text("Review") }
+                } else {
+                    Text("Review")
+                }
+            }
             IconButton(onClick = onSearch) { Icon(Icons.Default.Search, contentDescription = "Search") }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "More") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Import statement") }, onClick = { menu = false; onImport() })
+                    DropdownMenuItem(text = { Text("Payees") }, onClick = { menu = false; onPayees() })
+                    DropdownMenuItem(text = { Text("Rules") }, onClick = { menu = false; onRules() })
                     DropdownMenuItem(text = { Text("Categories") }, onClick = { menu = false; onCategories() })
                     DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; onSettings() })
                 }

@@ -10,6 +10,7 @@ import com.finclave.app.data.db.FinClaveDatabase
 import com.finclave.app.data.db.PayeeAliasEntity
 import com.finclave.app.data.db.PayeeEntity
 import com.finclave.app.data.db.SeedData
+import com.finclave.app.data.smart.KindRules
 import com.finclave.app.data.db.Source
 import com.finclave.app.data.db.TransactionEntity
 import com.finclave.app.data.db.TxnKind
@@ -41,8 +42,11 @@ data class EditorInput(
     val kind: TxnKind,
     val accountId: Long?,
     val notes: String?,
-    /** Make [categoryId] this payee's default and apply it to the payee's uncategorised transactions. */
-    val rememberCategoryForPayee: Boolean,
+    /**
+     * Remember [categoryId] and [kind] as this payee's defaults, and apply them to the payee's
+     * transactions that the user hasn't reviewed yet.
+     */
+    val rememberForPayee: Boolean,
 )
 
 /**
@@ -128,11 +132,12 @@ class Repository(
                     categoryId = input.categoryId,
                     kind = input.kind,
                     notes = input.notes,
+                    reviewed = true,
                 ),
             ),
         )
         val id = checkNotNull(summary.lastTransactionId)
-        rememberCategory(id, input)
+        rememberForPayee(id, input)
         return id
     }
 
@@ -152,9 +157,10 @@ class Repository(
                 accountId = input.accountId,
                 notes = input.notes,
                 updatedAt = now,
+                reviewed = true,
             ),
         )
-        rememberCategory(id, input)
+        rememberForPayee(id, input)
         onChange.onDataChanged()
     }
 
@@ -177,11 +183,19 @@ class Repository(
         return current.id
     }
 
-    private suspend fun rememberCategory(transactionId: Long, input: EditorInput) {
-        if (!input.rememberCategoryForPayee || input.categoryId == null) return
+    private suspend fun rememberForPayee(transactionId: Long, input: EditorInput) {
+        if (!input.rememberForPayee) return
+        val storedKind = KindRules.toStored(input.kind)
+        if (input.categoryId == null && storedKind == null) return
         val payeeId = transactions.getById(transactionId)?.payeeId ?: return
-        payees.setDefaultCategory(payeeId, input.categoryId)
-        transactions.categorizeUncategorizedForPayee(payeeId, input.categoryId, System.currentTimeMillis())
+        val now = System.currentTimeMillis()
+        payees.setDefaults(payeeId, input.categoryId, storedKind)
+        input.categoryId?.let { transactions.categorizeUncategorizedForPayee(payeeId, it, now) }
+        if (storedKind != null) {
+            for (direction in Direction.entries) {
+                KindRules.forDirection(storedKind, direction)?.let { transactions.setKindForUnreviewedOfPayee(payeeId, direction, it, now) }
+            }
+        }
     }
 
     /** One-tap categorising from the list. */
@@ -248,7 +262,7 @@ class Repository(
                 kind = if (direction == Direction.DEBIT) TxnKind.SPEND else TxnKind.INCOME,
                 accountId = accountId,
                 notes = note?.trim()?.ifEmpty { null },
-                rememberCategoryForPayee = false,
+                rememberForPayee = false,
             ),
             Source.MANUAL,
             "quick-add",
@@ -320,7 +334,7 @@ class Repository(
                     kind = TxnKind.SPEND,
                     accountId = cash.id,
                     notes = UNACCOUNTED_NOTE,
-                    rememberCategoryForPayee = false,
+                    rememberForPayee = false,
                 ),
                 Source.MANUAL,
                 "cash-count",

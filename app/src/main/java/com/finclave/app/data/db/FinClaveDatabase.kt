@@ -15,8 +15,10 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         PayeeAliasEntity::class,
         TransactionEntity::class,
         RawEventEntity::class,
+        RuleEntity::class,
+        DismissedSuggestionEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class FinClaveDatabase : RoomDatabase() {
@@ -26,6 +28,7 @@ abstract class FinClaveDatabase : RoomDatabase() {
     abstract fun categoryDao(): CategoryDao
     abstract fun accountDao(): AccountDao
     abstract fun rawEventDao(): RawEventDao
+    abstract fun ruleDao(): RuleDao
 
     companion object {
         private const val FILE_NAME = "finclave.db"
@@ -35,6 +38,7 @@ abstract class FinClaveDatabase : RoomDatabase() {
             val passphrase = DatabaseKey.getOrCreate(context)
             return Room.databaseBuilder(context, FinClaveDatabase::class.java, FILE_NAME)
                 .openHelperFactory(SupportOpenHelperFactory(passphrase))
+                .addMigrations(*Migrations.ALL)
                 .addCallback(SeedCallback)
                 .build()
         }
@@ -71,6 +75,8 @@ object SeedData {
     const val BANK_CHARGES = "Bank Charges"
     const val INTEREST = "Interest"
     const val MISC = "Misc"
+    const val SALARY = "Salary"
+    const val OTHER_INCOME = "Other Income"
 
     /** Shown on the quick-add screen and widgets until the user's own habits take over. */
     val quickDefaults = listOf("Chai & Snacks", "Transport", "Groceries", "Food & Dining", "Milk & Dairy", MISC)
@@ -92,8 +98,8 @@ object SeedData {
         Triple("Travel", "✈️", CategoryType.DISCRETIONARY),
         Triple(BANK_CHARGES, "🏦", CategoryType.BANK_CHARGE),
         Triple(MISC, "📦", CategoryType.OTHER),
-        Triple("Salary", "💼", CategoryType.INCOME),
+        Triple(SALARY, "💼", CategoryType.INCOME),
         Triple(INTEREST, "💰", CategoryType.INCOME),
-        Triple("Other Income", "➕", CategoryType.INCOME),
+        Triple(OTHER_INCOME, "➕", CategoryType.INCOME),
     )
 }

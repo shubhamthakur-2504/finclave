@@ -11,6 +11,8 @@ import com.finclave.app.data.db.SeedData
 import com.finclave.app.data.db.Source
 import com.finclave.app.data.db.TransactionEntity
 import com.finclave.app.data.db.TxnKind
+import com.finclave.app.data.smart.KindRules
+import com.finclave.app.data.smart.RuleMatcher
 import com.finclave.parsers.Channel
 import com.finclave.parsers.Direction
 import com.finclave.parsers.Names
@@ -35,6 +37,8 @@ data class Candidate(
     val categoryId: Long? = null,
     val kind: TxnKind? = null,
     val notes: String? = null,
+    /** True when the user saw and confirmed this (share sheet, manual entry), so it skips the Review Inbox. */
+    val reviewed: Boolean = false,
 )
 
 data class IngestSummary(val added: Int, val updated: Int, val unchanged: Int, val lastTransactionId: Long?)
@@ -63,17 +67,26 @@ class Ingestor(private val db: FinClaveDatabase, private val onChange: ChangeLis
         val now = System.currentTimeMillis()
         val bankChargesId = categories.findByName(SeedData.BANK_CHARGES)?.id
         val interestId = categories.findByName(SeedData.INTEREST)?.id
+        val rules = db.ruleDao().getAll()
 
         for (candidate in candidates) {
             val parsed = candidate.parsed
             val payee = resolvePayee(parsed.payeeName, parsed.vpa, now)
+            val ruleText = RuleMatcher.text(parsed.payeeName, payee?.displayName, parsed.vpa, parsed.narration, candidate.notes)
+            // Most specific first: what the user chose here, then what they said about this payee,
+            // then their text rules, then what the bank's own wording makes certain.
             val categoryId = candidate.categoryId
                 ?: payee?.defaultCategoryId
+                ?: RuleMatcher.categoryFor(rules, ruleText, parsed.direction)
                 ?: when {
                     parsed.channel == Channel.CHARGES && parsed.direction == Direction.DEBIT -> bankChargesId
                     parsed.channel == Channel.INTEREST && parsed.direction == Direction.CREDIT -> interestId
                     else -> null
                 }
+            val kind = candidate.kind
+                ?: KindRules.forDirection(payee?.defaultKind, parsed.direction)
+                ?: RuleMatcher.kindFor(rules, ruleText, parsed.direction)
+                ?: defaultKind(parsed)
 
             val existing = transactions.findByDedupKey(candidate.dedupKey)
             val transactionId: Long
@@ -92,13 +105,14 @@ class Ingestor(private val db: FinClaveDatabase, private val onChange: ChangeLis
                         refNo = parsed.refNo,
                         source = candidate.source,
                         categoryId = categoryId,
-                        kind = candidate.kind ?: defaultKind(parsed),
+                        kind = kind,
                         balanceAfterPaise = parsed.balanceAfterPaise,
                         narration = parsed.narration,
                         notes = candidate.notes ?: parsed.note,
                         dedupKey = candidate.dedupKey,
                         createdAt = now,
                         updatedAt = now,
+                        reviewed = candidate.reviewed,
                     ),
                 )
                 added++

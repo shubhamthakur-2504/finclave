@@ -129,7 +129,7 @@ class IngestPipelineTest {
                 amountPaise = 4000, direction = Direction.DEBIT,
                 occurredAt = Timestamps.of(LocalDate.of(2026, 10, 1), LocalTime.of(7, 45)), hasTime = true,
                 payeeName = "Ramesh Milk", categoryId = null, kind = TxnKind.SPEND, accountId = null,
-                notes = "morning milk", rememberCategoryForPayee = false,
+                notes = "morning milk", rememberForPayee = false,
             ),
             Source.SHARE, "share:image", "receipt text", receipt,
         )
@@ -201,7 +201,7 @@ class IngestPipelineTest {
             EditorInput(
                 amountPaise = row.amountPaise, direction = row.direction, occurredAt = row.occurredAt, hasTime = row.hasTime,
                 payeeName = "Ramesh (milk)", categoryId = null, kind = row.kind, accountId = row.accountId, notes = null,
-                rememberCategoryForPayee = false,
+                rememberForPayee = false,
             ),
         )
         val names = repository.observeMonth(YearMonth.of(2026, 10)).first().filter { it.txn.vpa == "ramesh@okaxis" }.map { it.payeeName }
@@ -214,7 +214,7 @@ class IngestPipelineTest {
         val chai = EditorInput(
             amountPaise = 1000, direction = Direction.DEBIT, occurredAt = Timestamps.of(LocalDate.of(2026, 10, 3), LocalTime.NOON),
             hasTime = true, payeeName = null, categoryId = null, kind = TxnKind.SPEND, accountId = cash.id, notes = "chai",
-            rememberCategoryForPayee = false,
+            rememberForPayee = false,
         )
         val a = repository.saveNew(chai, Source.MANUAL, "manual", null, null)
         val b = repository.saveNew(chai, Source.MANUAL, "manual", null, null)

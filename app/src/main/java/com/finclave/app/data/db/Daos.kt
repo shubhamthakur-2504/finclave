@@ -6,6 +6,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import com.finclave.parsers.Direction
 import kotlinx.coroutines.flow.Flow
 
 private const val ROW_SELECT = """
@@ -51,8 +52,76 @@ interface TransactionDao {
     @Query("UPDATE transactions SET category_id = :categoryId, updated_at = :now WHERE payee_id = :payeeId AND category_id IS NULL AND is_deleted = 0")
     suspend fun categorizeUncategorizedForPayee(payeeId: Long, categoryId: Long, now: Long): Int
 
-    @Query("UPDATE transactions SET category_id = :categoryId, updated_at = :now WHERE id = :id")
+    @Query("UPDATE transactions SET category_id = :categoryId, reviewed = 1, updated_at = :now WHERE id = :id")
     suspend fun setCategory(id: Long, categoryId: Long?, now: Long)
+
+    // ---- review inbox
+
+    @Query("$ROW_SELECT AND t.reviewed = 0 ORDER BY t.occurred_at DESC, t.id DESC")
+    fun observeUnreviewed(): Flow<List<TxnRow>>
+
+    @Query("$ROW_SELECT AND t.reviewed = 0 ORDER BY t.occurred_at DESC, t.id DESC")
+    suspend fun getUnreviewed(): List<TxnRow>
+
+    @Query("$ROW_SELECT AND t.payee_id = :payeeId ORDER BY t.occurred_at DESC, t.id DESC LIMIT :limit")
+    fun observeForPayee(payeeId: Long, limit: Int): Flow<List<TxnRow>>
+
+    /** What the suggestion engine learns from. */
+    @Query(
+        """SELECT id, amount_paise, direction, kind, category_id, payee_id, occurred_at FROM transactions
+           WHERE is_deleted = 0 AND occurred_at >= :since""",
+    )
+    suspend fun history(since: Long): List<HistoryRow>
+
+    /**
+     * Money leaving one of the user's accounts and the same amount arriving in another soon
+     * after: probably a transfer between their own accounts.
+     */
+    @Query(
+        """SELECT d.id AS debit_id, c.id AS credit_id FROM transactions d
+           JOIN transactions c ON c.amount_paise = d.amount_paise AND c.account_id != d.account_id
+           WHERE d.direction = 'DEBIT' AND c.direction = 'CREDIT'
+             AND d.is_deleted = 0 AND c.is_deleted = 0
+             AND d.account_id IS NOT NULL AND c.account_id IS NOT NULL
+             AND d.linked_txn_id IS NULL AND c.linked_txn_id IS NULL
+             AND d.kind NOT IN ('TRANSFER', 'REVERSED') AND c.kind NOT IN ('TRANSFER', 'REVERSED')
+             AND (d.reviewed = 0 OR c.reviewed = 0)
+             AND ABS(c.occurred_at - d.occurred_at) <= :windowMillis
+           ORDER BY d.occurred_at DESC LIMIT 100""",
+    )
+    suspend fun transferCandidates(windowMillis: Long): List<TransferCandidate>
+
+    @Query("UPDATE transactions SET reviewed = 1, updated_at = :now WHERE id IN (:ids)")
+    suspend fun markReviewed(ids: List<Long>, now: Long)
+
+    @Query("UPDATE transactions SET category_id = :categoryId, kind = :kind, reviewed = 1, updated_at = :now WHERE id IN (:ids)")
+    suspend fun classify(ids: List<Long>, categoryId: Long?, kind: TxnKind, now: Long)
+
+    @Query(
+        """UPDATE transactions SET kind = 'TRANSFER', category_id = NULL, linked_txn_id = :otherId, reviewed = 1, updated_at = :now
+           WHERE id = :id""",
+    )
+    suspend fun linkAsTransfer(id: Long, otherId: Long, now: Long)
+
+    @Query("UPDATE transactions SET payee_id = :toPayeeId, updated_at = :now WHERE payee_id = :fromPayeeId")
+    suspend fun movePayee(fromPayeeId: Long, toPayeeId: Long, now: Long)
+
+    @Query("UPDATE transactions SET payee_id = :payeeId, updated_at = :now WHERE id = :id")
+    suspend fun setPayee(id: Long, payeeId: Long, now: Long)
+
+    @Query("$ROW_SELECT AND t.id IN (:ids)")
+    suspend fun getRows(ids: List<Long>): List<TxnRow>
+
+    /** A rule filling in a transaction the user hasn't touched; it stays in review terms "automatic". */
+    @Query("UPDATE transactions SET category_id = :categoryId, kind = :kind, updated_at = :now WHERE id = :id")
+    suspend fun autoClassify(id: Long, categoryId: Long?, kind: TxnKind, now: Long)
+
+    @Query(
+        """UPDATE transactions SET kind = :kind, updated_at = :now
+           WHERE payee_id = :payeeId AND direction = :direction AND reviewed = 0 AND is_deleted = 0
+             AND kind IN ('SPEND', 'INCOME')""",
+    )
+    suspend fun setKindForUnreviewedOfPayee(payeeId: Long, direction: Direction, kind: TxnKind, now: Long)
 
     @Query("UPDATE transactions SET is_deleted = 1, updated_at = :now WHERE id = :id")
     suspend fun softDelete(id: Long, now: Long)
@@ -123,6 +192,33 @@ interface PayeeDao {
     @Query("UPDATE payees SET display_name = :name WHERE id = :id")
     suspend fun rename(id: Long, name: String)
 
+    @Query("UPDATE payees SET default_category_id = :categoryId, default_kind = :kind WHERE id = :id")
+    suspend fun setDefaults(id: Long, categoryId: Long?, kind: TxnKind?)
+
+    @Query(
+        """SELECT p.*, COUNT(t.id) AS txn_count,
+             COALESCE(SUM(CASE WHEN t.direction = 'DEBIT' THEN t.amount_paise END), 0) AS spent_paise,
+             COALESCE(SUM(CASE WHEN t.direction = 'CREDIT' THEN t.amount_paise END), 0) AS received_paise,
+             MAX(t.occurred_at) AS last_at, c.name AS category_name, c.icon AS category_icon
+           FROM payees p
+           LEFT JOIN transactions t ON t.payee_id = p.id AND t.is_deleted = 0
+           LEFT JOIN categories c ON c.id = p.default_category_id
+           GROUP BY p.id ORDER BY last_at DESC""",
+    )
+    fun observeSummaries(): Flow<List<PayeeSummary>>
+
+    @Query("SELECT * FROM payees WHERE id = :id")
+    fun observeById(id: Long): Flow<PayeeEntity?>
+
+    @Query("SELECT * FROM payee_aliases WHERE payee_id = :payeeId ORDER BY type, value")
+    fun observeAliases(payeeId: Long): Flow<List<PayeeAliasEntity>>
+
+    @Query("UPDATE payee_aliases SET payee_id = :toPayeeId WHERE payee_id = :fromPayeeId")
+    suspend fun moveAliases(fromPayeeId: Long, toPayeeId: Long)
+
+    @Query("DELETE FROM payees WHERE id = :id")
+    suspend fun delete(id: Long)
+
     @Insert
     suspend fun insert(payee: PayeeEntity): Long
 
@@ -175,6 +271,34 @@ interface AccountDao {
 
     @Update
     suspend fun update(account: AccountEntity)
+}
+
+@Dao
+interface RuleDao {
+
+    @Query("SELECT * FROM rules ORDER BY priority, id")
+    fun observeAll(): Flow<List<RuleEntity>>
+
+    @Query("SELECT * FROM rules ORDER BY priority, id")
+    suspend fun getAll(): List<RuleEntity>
+
+    @Query("SELECT COALESCE(MAX(priority), 0) FROM rules")
+    suspend fun maxPriority(): Int
+
+    @Insert
+    suspend fun insert(rule: RuleEntity): Long
+
+    @Update
+    suspend fun update(rules: List<RuleEntity>)
+
+    @Delete
+    suspend fun delete(rule: RuleEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun dismiss(suggestion: DismissedSuggestionEntity)
+
+    @Query("SELECT `key` FROM dismissed_suggestions")
+    suspend fun dismissedKeys(): List<String>
 }
 
 @Dao
