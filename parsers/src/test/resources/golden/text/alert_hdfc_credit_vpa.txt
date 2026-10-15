@@ -1,0 +1,10 @@
+Rs.5,000.00 credited to a/c XX1234 on 09-10-26 by a/c linked to VPA ramesh@okaxis (UPI Ref No 412345678901).
+---
+amount=5000.00
+direction=CREDIT
+channel=UPI
+payee=
+vpa=ramesh@okaxis
+ref=412345678901
+last4=1234
+date=2026-10-09

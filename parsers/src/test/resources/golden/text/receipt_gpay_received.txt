@@ -1,0 +1,19 @@
+₹500
+From Amit Sharma
+Completed
+8 Oct 2026, 7:15 pm
+UPI transaction ID
+409912345678
+To: SHUBHAM THAKUR
+shubham@okcbin
+From: AMIT SHARMA (State Bank of India)
+amit.sharma@oksbi
+---
+amount=500.00
+direction=CREDIT
+channel=UPI
+payee=Amit Sharma
+vpa=amit.sharma@oksbi
+ref=409912345678
+date=2026-10-08
+time=19:15

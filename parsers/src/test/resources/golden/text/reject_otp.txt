@@ -1,0 +1,3 @@
+123456 is your OTP for txn of Rs.500.00 at AMAZON on card XX1234. Valid for 10 mins. Do not share OTP with anyone.
+---
+expect=null

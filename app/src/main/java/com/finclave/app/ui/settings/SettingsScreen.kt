@@ -1,0 +1,207 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package com.finclave.app.ui.settings
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.finclave.app.FinClaveApp
+import com.finclave.app.data.Repository
+import com.finclave.app.data.Timestamps
+import com.finclave.app.data.db.AccountEntity
+import com.finclave.app.data.db.AccountType
+import com.finclave.app.security.AppLock
+import com.finclave.app.ui.common.DropdownField
+import com.finclave.app.ui.common.fullDate
+import com.finclave.app.ui.common.inr
+import com.finclave.app.ui.common.label
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+class SettingsViewModel(private val repository: Repository, private val appLock: AppLock) : ViewModel() {
+    val accounts = repository.observeAccounts().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    var lockEnabled by mutableStateOf(appLock.isEnabled)
+        private set
+    val deviceSecure: Boolean get() = appLock.isDeviceSecure()
+
+    fun setLock(enabled: Boolean) {
+        appLock.setEnabled(enabled)
+        lockEnabled = enabled
+    }
+
+    fun addAccount(name: String, type: AccountType, last4: String?) = viewModelScope.launch {
+        repository.addAccount(name, type, last4 = last4)
+    }
+
+    fun rename(account: AccountEntity, name: String) = viewModelScope.launch { repository.renameAccount(account, name) }
+
+    companion object {
+        val Factory = viewModelFactory {
+            initializer {
+                val container = (this[APPLICATION_KEY] as FinClaveApp).container
+                SettingsViewModel(container.repository, container.appLock)
+            }
+        }
+    }
+}
+
+private data class AccountDialog(val account: AccountEntity?)
+
+@Composable
+fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory)) {
+    val accounts by viewModel.accounts.collectAsStateWithLifecycle()
+    var dialog by remember { mutableStateOf<AccountDialog?>(null) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Settings") },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            SectionTitle("Privacy")
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("App lock", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        if (viewModel.deviceSecure) {
+                            "Ask for your fingerprint, face or screen lock when opening FinClave."
+                        } else {
+                            "Set a screen lock on your phone to use this."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = viewModel.lockEnabled && viewModel.deviceSecure,
+                    enabled = viewModel.deviceSecure,
+                    onCheckedChange = viewModel::setLock,
+                )
+            }
+            Text(
+                "Your data is stored only on this phone, in an encrypted database. Nothing is sent anywhere.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+
+            HorizontalDivider(Modifier.padding(vertical = 12.dp))
+            SectionTitle("Accounts")
+            accounts.forEach { account ->
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { dialog = AccountDialog(account) }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    Text(account.name, style = MaterialTheme.typography.bodyLarge)
+                    val parts = listOfNotNull(
+                        account.type.label,
+                        account.last4?.let { "ending $it" },
+                        account.balancePaise?.let { balance ->
+                            "balance ${inr(balance)}" + (account.balanceAsOf?.let { " on ${fullDate(Timestamps.dateOf(it))}" } ?: "")
+                        },
+                    )
+                    Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            TextButton(onClick = { dialog = AccountDialog(null) }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Add account") }
+        }
+    }
+
+    dialog?.let { current ->
+        AccountEditor(
+            account = current.account,
+            onSave = { name, type, last4 ->
+                if (current.account == null) viewModel.addAccount(name, type, last4) else viewModel.rename(current.account, name)
+                dialog = null
+            },
+            onDismiss = { dialog = null },
+        )
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+    )
+}
+
+@Composable
+private fun AccountEditor(account: AccountEntity?, onSave: (String, AccountType, String?) -> Unit, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf(account?.name.orEmpty()) }
+    var type by remember { mutableStateOf(account?.type ?: AccountType.BANK) }
+    var last4 by remember { mutableStateOf(account?.last4.orEmpty()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (account == null) "Add account" else "Rename account") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true)
+                if (account == null) {
+                    DropdownField(label = "Type", selected = type, options = AccountType.entries, optionLabel = { it.label }, onSelect = { type = it })
+                    OutlinedTextField(
+                        value = last4,
+                        onValueChange = { last4 = it.filter(Char::isDigit).take(4) },
+                        label = { Text("Last 4 digits (optional)") },
+                        supportingText = { Text("Lets statements and receipts find this account") },
+                        singleLine = true,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = name.isNotBlank(), onClick = { onSave(name, type, last4.ifEmpty { null }) }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}

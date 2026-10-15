@@ -17,6 +17,8 @@ gen/
 out/
 build/
 app/build/
+spike/build/
+parsers/build/
 
 # Gradle files
 .gradle/
@@ -48,3 +50,9 @@ captures/
 # External native build folder
 .externalNativeBuild
 .cxx/
+# Kotlin compiler caches
+.kotlin/
+
+# Release signing: never commit
+keystore.properties
+keystore/

@@ -1,0 +1,3 @@
+Your Credit Card XX1234 bill of Rs.4,500.00 is due on 15-10-26. Pay now to avoid charges.
+---
+expect=null

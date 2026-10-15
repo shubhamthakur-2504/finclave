@@ -1,0 +1,234 @@
+package com.finclave.app.ui.editor
+
+import com.finclave.app.data.EditorInput
+import com.finclave.app.data.Repository
+import com.finclave.app.data.Timestamps
+import com.finclave.app.data.db.AccountType
+import com.finclave.app.data.db.PayeeEntity
+import com.finclave.app.data.db.Source
+import com.finclave.app.data.db.TransactionEntity
+import com.finclave.app.data.db.TxnKind
+import com.finclave.app.data.Ingestor
+import com.finclave.app.ui.common.kindsFor
+import com.finclave.app.ui.common.label
+import com.finclave.parsers.Direction
+import com.finclave.parsers.Money
+import com.finclave.parsers.ParseWarning
+import com.finclave.parsers.ParsedTransaction
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.temporal.ChronoUnit
+
+enum class Banner { ALREADY_LOGGED, AMOUNT_UNCERTAIN, STATUS_FAILED, STATUS_PENDING }
+
+data class EditorForm(
+    val transactionId: Long? = null,
+    val amountText: String = "",
+    val direction: Direction = Direction.DEBIT,
+    val payeeName: String = "",
+    val categoryId: Long? = null,
+    val kind: TxnKind = TxnKind.SPEND,
+    val accountId: Long? = null,
+    val date: LocalDate = LocalDate.now(),
+    /** Null when only the day is known (most statement rows). */
+    val time: LocalTime? = null,
+    val notes: String = "",
+    val rememberCategory: Boolean = true,
+    /** Read-only facts from the source, shown under the form: label to value. */
+    val details: List<Pair<String, String>> = emptyList(),
+    val rawText: String? = null,
+    val banners: List<Banner> = emptyList(),
+    /** True when this edits a saved transaction that already has a payee: typing renames that payee. */
+    val editsExistingPayee: Boolean = false,
+) {
+    val amountPaise: Long? get() = Money.toPaise(amountText.trim())?.takeIf { it > 0 }
+    val canSave: Boolean get() = amountPaise != null
+}
+
+/**
+ * The state behind the add / edit / confirm-a-share screen. Not a ViewModel itself, so both the
+ * in-app editor and the share screen can own one.
+ */
+class TransactionEditor(private val repository: Repository, private val scope: CoroutineScope) {
+
+    private val _form = MutableStateFlow<EditorForm?>(null)
+    val form: StateFlow<EditorForm?> = _form.asStateFlow()
+
+    private val _suggestions = MutableStateFlow<List<PayeeEntity>>(emptyList())
+    val suggestions: StateFlow<List<PayeeEntity>> = _suggestions.asStateFlow()
+
+    private var original: TransactionEntity? = null
+    private var parsedContext: ParsedTransaction? = null
+    private var source = Source.MANUAL
+    private var origin = "manual"
+    private var rawTextToStore: String? = null
+    private var suggestJob: Job? = null
+
+    /** A blank form. Hand-typed entries default to the cash account, since UPI arrives by share or statement. */
+    suspend fun startNew() {
+        val cash = repository.getAccounts().firstOrNull { it.type == AccountType.CASH }
+        _form.value = EditorForm(accountId = cash?.id, time = nowToMinute())
+    }
+
+    /** Returns false if the transaction no longer exists. */
+    suspend fun startExisting(id: Long, banners: List<Banner> = emptyList(), fillFrom: ParsedTransaction? = null): Boolean {
+        val txn = repository.getTransaction(id) ?: return false
+        original = txn
+        val payee = txn.payeeId?.let { repository.getPayee(it) }
+        val dateTime = Timestamps.dateTime(txn.occurredAt)
+        _form.value = EditorForm(
+            transactionId = txn.id,
+            amountText = Money.toEditable(txn.amountPaise),
+            direction = txn.direction,
+            payeeName = payee?.displayName ?: txn.rawPayeeName ?: fillFrom?.payeeName.orEmpty(),
+            categoryId = txn.categoryId,
+            kind = txn.kind,
+            accountId = txn.accountId,
+            date = dateTime.toLocalDate(),
+            time = if (txn.hasTime) dateTime.toLocalTime() else fillFrom?.time,
+            notes = txn.notes.orEmpty(),
+            details = detailsOf(txn.source, txn.channel.label, txn.refNo, txn.vpa ?: fillFrom?.vpa, txn.narration, txn.balanceAfterPaise),
+            banners = banners,
+            editsExistingPayee = payee != null,
+        )
+        return true
+    }
+
+    /**
+     * Pre-fills the form from text a parser read. If the same payment is already saved (same
+     * UPI reference), the saved entry is opened instead, so sharing twice never duplicates.
+     */
+    suspend fun startFromParse(parsed: ParsedTransaction, rawText: String, origin: String) {
+        val existing = parsed.refNo?.let { repository.findByReference(it, parsed.direction) }
+        if (existing != null && startExisting(existing.id, listOf(Banner.ALREADY_LOGGED), fillFrom = parsed)) return
+
+        parsedContext = parsed
+        source = Source.SHARE
+        this.origin = origin
+        rawTextToStore = rawText
+        val accounts = repository.getAccounts()
+        val account = parsed.accountLast4?.let { last4 -> accounts.firstOrNull { it.last4 == last4 } }
+        _form.value = EditorForm(
+            amountText = Money.toEditable(parsed.amountPaise),
+            direction = parsed.direction,
+            payeeName = parsed.payeeName ?: parsed.vpa.orEmpty(),
+            kind = Ingestor.defaultKind(parsed),
+            accountId = account?.id,
+            date = parsed.date ?: LocalDate.now(),
+            time = parsed.time,
+            notes = parsed.note.orEmpty(),
+            details = detailsOf(Source.SHARE, parsed.channel.label, parsed.refNo, parsed.vpa, null, parsed.balanceAfterPaise),
+            rawText = rawText,
+            banners = parsed.warnings.map {
+                when (it) {
+                    ParseWarning.AMOUNT_UNCERTAIN -> Banner.AMOUNT_UNCERTAIN
+                    ParseWarning.STATUS_FAILED -> Banner.STATUS_FAILED
+                    ParseWarning.STATUS_PENDING -> Banner.STATUS_PENDING
+                }
+            },
+        )
+    }
+
+    /** The shared text couldn't be read: a blank form that still records where it came from. */
+    suspend fun startManualFromShare(rawText: String, origin: String) {
+        startNew()
+        source = Source.SHARE
+        this.origin = origin
+        // The unparsed text was already recorded for parser fixes; don't store it twice.
+        rawTextToStore = null
+        _form.update { it?.copy(accountId = null, rawText = rawText) }
+    }
+
+    fun update(transform: (EditorForm) -> EditorForm) = _form.update { it?.let(transform) }
+
+    fun setDirection(direction: Direction) = update { form ->
+        val kind = when {
+            form.kind in kindsFor(direction) -> form.kind
+            direction == Direction.CREDIT -> TxnKind.INCOME
+            else -> TxnKind.SPEND
+        }
+        form.copy(direction = direction, kind = kind)
+    }
+
+    fun setPayeeName(name: String) {
+        update { it.copy(payeeName = name) }
+        suggestJob?.cancel()
+        suggestJob = scope.launch {
+            delay(150)
+            val matches = repository.suggestPayees(name)
+            _suggestions.value = matches.filterNot { it.displayName.equals(name.trim(), ignoreCase = true) }
+        }
+    }
+
+    fun pickSuggestion(payee: PayeeEntity) {
+        suggestJob?.cancel()
+        _suggestions.value = emptyList()
+        update { form ->
+            // Picking a known payee also brings their usual category along.
+            form.copy(payeeName = payee.displayName, categoryId = form.categoryId ?: payee.defaultCategoryId)
+        }
+    }
+
+    /** Saves and returns the transaction id, or null if the form is not valid yet. */
+    suspend fun save(): Long? {
+        val form = _form.value ?: return null
+        val amount = form.amountPaise ?: return null
+        val existing = original
+        val keepOriginalTime = existing != null && !existing.hasTime && form.time == null &&
+            Timestamps.dateOf(existing.occurredAt) == form.date
+        val occurredAt = when {
+            // Keep a statement row's position within its day if the user didn't touch the date.
+            keepOriginalTime -> existing!!.occurredAt
+            form.time != null -> Timestamps.of(form.date, form.time)
+            else -> Timestamps.of(form.date, LocalTime.MIDNIGHT)
+        }
+        val input = EditorInput(
+            amountPaise = amount,
+            direction = form.direction,
+            occurredAt = occurredAt,
+            hasTime = form.time != null,
+            payeeName = form.payeeName.trim().ifEmpty { null },
+            categoryId = form.categoryId,
+            kind = form.kind,
+            accountId = form.accountId,
+            notes = form.notes.trim().ifEmpty { null },
+            rememberCategoryForPayee = form.rememberCategory,
+        )
+        return if (form.transactionId != null) {
+            repository.updateExisting(form.transactionId, input)
+            form.transactionId
+        } else {
+            repository.saveNew(input, source, origin, rawTextToStore, parsedContext)
+        }
+    }
+
+    suspend fun delete() {
+        _form.value?.transactionId?.let { repository.deleteTransaction(it) }
+    }
+
+    private fun detailsOf(
+        source: Source,
+        channel: String,
+        refNo: String?,
+        vpa: String?,
+        narration: String?,
+        balanceAfter: Long?,
+    ): List<Pair<String, String>> = listOfNotNull(
+        "Source" to source.label,
+        "Paid via" to channel,
+        refNo?.let { "Reference" to it },
+        vpa?.let { "UPI ID" to it },
+        balanceAfter?.let { "Balance after" to Money.formatInr(it) },
+        narration?.let { "Bank description" to it },
+    )
+
+    private fun nowToMinute(): LocalTime = LocalTime.now().truncatedTo(ChronoUnit.MINUTES)
+}

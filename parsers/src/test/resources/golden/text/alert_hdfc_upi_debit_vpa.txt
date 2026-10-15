@@ -1,0 +1,10 @@
+Rs.500.00 debited from a/c **1234 on 09-10-26 to VPA ramesh@okaxis(UPI Ref No 412345678901). Not you? Call on 18002586161 to report
+---
+amount=500.00
+direction=DEBIT
+channel=UPI
+payee=
+vpa=ramesh@okaxis
+ref=412345678901
+last4=1234
+date=2026-10-09

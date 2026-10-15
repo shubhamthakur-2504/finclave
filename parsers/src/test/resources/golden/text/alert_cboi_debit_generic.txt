@@ -1,0 +1,12 @@
+A/c XX1234 debited by Rs. 40.00 Total Bal: Rs. 5000.00 CR Clr Bal: Rs. 5000.00 CR. Never share OTP/Password for EMI postponement or any reason.-CBoI
+---
+amount=40.00
+direction=DEBIT
+channel=OTHER
+payee=
+vpa=
+ref=
+last4=1234
+balance=5000.00
+date=2026-10-09
+time=18:00

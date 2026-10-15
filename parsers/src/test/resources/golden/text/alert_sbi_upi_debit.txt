@@ -1,0 +1,9 @@
+Dear UPI user A/C X1234 debited by 40.0 on date 09Oct26 trf to RAMESH KUMAR Refno 412345678901. If not u? call 1800111109. -SBI
+---
+amount=40.00
+direction=DEBIT
+channel=UPI
+payee=RAMESH KUMAR
+ref=412345678901
+last4=1234
+date=2026-10-09

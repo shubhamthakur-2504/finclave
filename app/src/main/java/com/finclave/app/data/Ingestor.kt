@@ -1,0 +1,200 @@
+package com.finclave.app.data
+
+import androidx.room.withTransaction
+import com.finclave.app.data.db.AliasType
+import com.finclave.app.data.db.FinClaveDatabase
+import com.finclave.app.data.db.ParseStatus
+import com.finclave.app.data.db.PayeeAliasEntity
+import com.finclave.app.data.db.PayeeEntity
+import com.finclave.app.data.db.RawEventEntity
+import com.finclave.app.data.db.SeedData
+import com.finclave.app.data.db.Source
+import com.finclave.app.data.db.TransactionEntity
+import com.finclave.app.data.db.TxnKind
+import com.finclave.parsers.Channel
+import com.finclave.parsers.Direction
+import com.finclave.parsers.Names
+import com.finclave.parsers.PARSER_VERSION
+import com.finclave.parsers.ParsedTransaction
+
+/**
+ * One sighting of a transaction, from any source, ready to be stored.
+ * [categoryId], [kind] and [notes] carry what the user chose on a confirm screen; when they
+ * are null the pipeline decides.
+ */
+data class Candidate(
+    val parsed: ParsedTransaction,
+    val source: Source,
+    val origin: String,
+    /** The text this was parsed from. Null only for hand-typed entries. */
+    val rawText: String?,
+    val dedupKey: String,
+    val occurredAt: Long,
+    val hasTime: Boolean,
+    val accountId: Long? = null,
+    val categoryId: Long? = null,
+    val kind: TxnKind? = null,
+    val notes: String? = null,
+)
+
+data class IngestSummary(val added: Int, val updated: Int, val unchanged: Int, val lastTransactionId: Long?)
+
+/**
+ * The single entry point for storing transactions:
+ *
+ *     text or row -> parser -> Candidate -> ingest (upsert by dedup key)
+ *
+ * Statement import, share and manual entry all end here, and notification capture will too.
+ * Ingesting the same thing twice changes nothing; a second sighting from another source only
+ * fills in what the first one was missing.
+ */
+class Ingestor(private val db: FinClaveDatabase) {
+
+    private val transactions = db.transactionDao()
+    private val payees = db.payeeDao()
+    private val categories = db.categoryDao()
+    private val rawEvents = db.rawEventDao()
+
+    suspend fun ingest(candidates: List<Candidate>): IngestSummary = db.withTransaction {
+        var added = 0
+        var updated = 0
+        var unchanged = 0
+        var lastId: Long? = null
+        val now = System.currentTimeMillis()
+        val bankChargesId = categories.findByName(SeedData.BANK_CHARGES)?.id
+        val interestId = categories.findByName(SeedData.INTEREST)?.id
+
+        for (candidate in candidates) {
+            val parsed = candidate.parsed
+            val payee = resolvePayee(parsed.payeeName, parsed.vpa, now)
+            val categoryId = candidate.categoryId
+                ?: payee?.defaultCategoryId
+                ?: when {
+                    parsed.channel == Channel.CHARGES && parsed.direction == Direction.DEBIT -> bankChargesId
+                    parsed.channel == Channel.INTEREST && parsed.direction == Direction.CREDIT -> interestId
+                    else -> null
+                }
+
+            val existing = transactions.findByDedupKey(candidate.dedupKey)
+            val transactionId: Long
+            if (existing == null) {
+                transactionId = transactions.insert(
+                    TransactionEntity(
+                        amountPaise = parsed.amountPaise,
+                        occurredAt = candidate.occurredAt,
+                        hasTime = candidate.hasTime,
+                        direction = parsed.direction,
+                        channel = parsed.channel,
+                        accountId = candidate.accountId,
+                        payeeId = payee?.id,
+                        vpa = parsed.vpa,
+                        rawPayeeName = parsed.payeeName,
+                        refNo = parsed.refNo,
+                        source = candidate.source,
+                        categoryId = categoryId,
+                        kind = candidate.kind ?: defaultKind(parsed),
+                        balanceAfterPaise = parsed.balanceAfterPaise,
+                        narration = parsed.narration,
+                        notes = candidate.notes ?: parsed.note,
+                        dedupKey = candidate.dedupKey,
+                        createdAt = now,
+                        updatedAt = now,
+                    ),
+                )
+                added++
+            } else {
+                transactionId = existing.id
+                // A row the user deleted stays deleted, and nothing the user may have edited is overwritten.
+                val enriched = if (existing.isDeleted) existing else enrich(existing, candidate, payee?.id, categoryId)
+                if (enriched == existing) {
+                    unchanged++
+                    lastId = transactionId
+                    continue
+                }
+                transactions.update(enriched.copy(updatedAt = now))
+                updated++
+            }
+            lastId = transactionId
+
+            if (candidate.rawText != null) {
+                rawEvents.insert(
+                    RawEventEntity(
+                        source = candidate.source,
+                        origin = candidate.origin,
+                        receivedAt = now,
+                        rawText = candidate.rawText,
+                        parseStatus = ParseStatus.PARSED,
+                        parserVersion = PARSER_VERSION,
+                        transactionId = transactionId,
+                    ),
+                )
+            }
+        }
+        IngestSummary(added, updated, unchanged, lastId)
+    }
+
+    /** Keeps text that could not be parsed, so the parser can be improved against it later. */
+    suspend fun recordUnparsed(source: Source, origin: String, rawText: String) {
+        rawEvents.insert(
+            RawEventEntity(
+                source = source,
+                origin = origin,
+                receivedAt = System.currentTimeMillis(),
+                rawText = rawText,
+                parseStatus = ParseStatus.FAILED,
+                parserVersion = PARSER_VERSION,
+            ),
+        )
+    }
+
+    /** A later sighting may only fill gaps the earlier one left. */
+    private fun enrich(existing: TransactionEntity, candidate: Candidate, payeeId: Long?, categoryId: Long?): TransactionEntity {
+        val parsed = candidate.parsed
+        val gainsTime = !existing.hasTime && candidate.hasTime
+        return existing.copy(
+            occurredAt = if (gainsTime) candidate.occurredAt else existing.occurredAt,
+            hasTime = existing.hasTime || candidate.hasTime,
+            accountId = existing.accountId ?: candidate.accountId,
+            payeeId = existing.payeeId ?: payeeId,
+            vpa = existing.vpa ?: parsed.vpa,
+            rawPayeeName = existing.rawPayeeName ?: parsed.payeeName,
+            refNo = existing.refNo ?: parsed.refNo,
+            categoryId = existing.categoryId ?: categoryId,
+            balanceAfterPaise = existing.balanceAfterPaise ?: parsed.balanceAfterPaise,
+            narration = existing.narration ?: parsed.narration,
+        )
+    }
+
+    /**
+     * Finds the payee a name/UPI ID belongs to, creating one if this is the first sighting.
+     * A UPI ID identifies a payee exactly; a name is the fallback when no UPI ID is known.
+     */
+    suspend fun resolvePayee(name: String?, vpa: String?, now: Long): PayeeEntity? {
+        val vpaKey = vpa?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        val nameKey = name?.let(Names::normalize)?.takeIf { it.length >= 2 }
+        if (vpaKey == null && nameKey == null) return null
+
+        var payee = vpaKey?.let { payees.findByAlias(AliasType.VPA, it) }
+            ?: nameKey?.let { payees.findByAlias(AliasType.NAME, it) }
+        if (payee == null) {
+            val displayName = if (nameKey != null) Names.display(name!!) else Names.fromVpa(vpaKey!!)
+            val id = payees.insert(PayeeEntity(displayName = displayName, createdAt = now))
+            payee = PayeeEntity(id = id, displayName = displayName, createdAt = now)
+        }
+        // Remember every spelling and UPI ID this payee has been seen under.
+        vpaKey?.let { payees.insertAlias(PayeeAliasEntity(payeeId = payee.id, type = AliasType.VPA, value = it)) }
+        nameKey?.let { payees.insertAlias(PayeeAliasEntity(payeeId = payee.id, type = AliasType.NAME, value = it)) }
+        return payee
+    }
+
+    companion object {
+        /** What a transaction most likely means before the user has said anything about it. */
+        fun defaultKind(parsed: ParsedTransaction): TxnKind = when {
+            parsed.direction == Direction.CREDIT && parsed.isReversal -> TxnKind.REFUND
+            // Cash taken out of an ATM is still yours; it becomes spending when it is spent.
+            parsed.direction == Direction.DEBIT && parsed.channel == Channel.ATM -> TxnKind.TRANSFER
+            parsed.direction == Direction.DEBIT -> TxnKind.SPEND
+            else -> TxnKind.INCOME
+        }
+    }
+}

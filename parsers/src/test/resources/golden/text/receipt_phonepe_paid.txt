@@ -1,0 +1,21 @@
+Transaction Successful
+10:32 am on 09 Oct 2026
+Paid to
+RAMESH KUMAR	₹40
+ramesh@ybl
+Transfer Details
+Transaction ID
+T2610091032123456789012
+Debited from
+XXXXXX1234	₹40
+UTR: 412345678901
+---
+amount=40.00
+direction=DEBIT
+channel=UPI
+payee=RAMESH KUMAR
+vpa=ramesh@ybl
+ref=412345678901
+last4=1234
+date=2026-10-09
+time=10:32

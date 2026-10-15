@@ -1,0 +1,10 @@
+Rs.1,250.00 spent on HDFC Bank Card x1234 at AMAZON on 2026-10-09:10:32:11. Avl bal: Rs.48,750.00
+---
+amount=1250.00
+direction=DEBIT
+channel=POS
+payee=AMAZON
+last4=1234
+balance=48750.00
+date=2026-10-09
+time=10:32:11

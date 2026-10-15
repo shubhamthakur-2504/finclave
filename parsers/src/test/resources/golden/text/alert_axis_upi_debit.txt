@@ -1,0 +1,15 @@
+INR 40.00 debited
+A/c no. XX1234
+09-10-26, 10:32:11
+UPI/P2A/412345678901/RAMESH KUMAR
+Not you? SMS BLOCKUPI Cust ID to 919951860002
+Axis Bank
+---
+amount=40.00
+direction=DEBIT
+channel=UPI
+payee=RAMESH KUMAR
+ref=412345678901
+last4=1234
+date=2026-10-09
+time=10:32:11

@@ -1,0 +1,10 @@
+Your A/c XX1234 is credited with INR 25,000.00 on 01-10-26 by IMPS from ACME CORP PVT LTD. IMPS Ref No 427412345678. Avl Bal INR 31,200.50
+---
+amount=25000.00
+direction=CREDIT
+channel=IMPS
+payee=ACME CORP PVT LTD
+ref=427412345678
+last4=1234
+balance=31200.50
+date=2026-10-01

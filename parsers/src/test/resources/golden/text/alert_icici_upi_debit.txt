@@ -1,0 +1,9 @@
+ICICI Bank Acct XX123 debited for Rs 40.00 on 09-Oct-26; RAMESH KUMAR credited. UPI:412345678901. Call 18002662 for dispute. SMS BLOCK 123 to 9215676766.
+---
+amount=40.00
+direction=DEBIT
+channel=UPI
+payee=RAMESH KUMAR
+ref=412345678901
+last4=123
+date=2026-10-09

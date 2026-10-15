@@ -1,0 +1,4 @@
+Your UPI txn of Rs.40.00 to RAMESH KUMAR has failed. Amount debited, if any, will be refunded. Ref 412345678901
+---
+amount=40.00
+warnings=STATUS_FAILED

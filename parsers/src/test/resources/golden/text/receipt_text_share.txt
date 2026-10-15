@@ -1,0 +1,9 @@
+Paid ₹40 to Ramesh Kumar via Paytm UPI on 09 Oct 2026 at 10:32 AM. UPI Ref No: 412345678901
+---
+amount=40.00
+direction=DEBIT
+channel=UPI
+payee=Ramesh Kumar
+ref=412345678901
+date=2026-10-09
+time=10:32

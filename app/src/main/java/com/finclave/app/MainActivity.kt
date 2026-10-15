@@ -1,0 +1,117 @@
+package com.finclave.app
+
+import android.content.pm.ApplicationInfo
+import android.graphics.Color
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.finclave.app.ui.categories.CategoriesScreen
+import com.finclave.app.ui.editor.EditorScreen
+import com.finclave.app.ui.editor.EditorViewModel
+import com.finclave.app.ui.home.HomeScreen
+import com.finclave.app.ui.importer.ImportScreen
+import com.finclave.app.ui.settings.SettingsScreen
+import com.finclave.app.ui.theme.FinClaveTheme
+
+/** A FragmentActivity because the system biometric prompt is hosted in a fragment. */
+class MainActivity : FragmentActivity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        )
+        super.onCreate(savedInstanceState)
+        val appLock = container.appLock
+
+        // Keep balances out of the recent-apps thumbnail and screenshots, except in debug builds.
+        val debuggable = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        if (appLock.isEnabled && !debuggable) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+
+        setContent {
+            FinClaveTheme {
+                val locked by appLock.locked.collectAsStateWithLifecycle()
+                Box(Modifier.fillMaxSize()) {
+                    // The app stays composed under the lock screen so navigation survives a re-lock.
+                    FinClaveNavHost()
+                    if (locked) LockScreen(onUnlock = { appLock.prompt(this@MainActivity) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FinClaveNavHost() {
+    val nav = rememberNavController()
+    NavHost(navController = nav, startDestination = "home") {
+        composable("home") {
+            HomeScreen(
+                onAdd = { nav.navigate("editor") },
+                onOpen = { id -> nav.navigate("editor?${EditorViewModel.ARG_ID}=$id") },
+                onImport = { nav.navigate("import") },
+                onCategories = { nav.navigate("categories") },
+                onSettings = { nav.navigate("settings") },
+            )
+        }
+        composable(
+            route = "editor?${EditorViewModel.ARG_ID}={${EditorViewModel.ARG_ID}}",
+            arguments = listOf(navArgument(EditorViewModel.ARG_ID) { type = NavType.LongType; defaultValue = -1L }),
+        ) {
+            EditorScreen(onDone = { nav.popBackStack() })
+        }
+        composable("import") { ImportScreen(onDone = { nav.popBackStack() }) }
+        composable("categories") { CategoriesScreen(onBack = { nav.popBackStack() }) }
+        composable("settings") { SettingsScreen(onBack = { nav.popBackStack() }) }
+    }
+}
+
+@Composable
+private fun LockScreen(onUnlock: () -> Unit) {
+    // Ask straight away; the button is there if the prompt is dismissed.
+    LaunchedEffect(Unit) { onUnlock() }
+    // An opaque Surface also swallows touches meant for the app underneath.
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(
+            Modifier.fillMaxSize().padding(32.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(16.dp))
+            Text("FinClave is locked", style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(24.dp))
+            Button(onClick = onUnlock) { Text("Unlock") }
+        }
+    }
+}

@@ -1,0 +1,24 @@
+₹40
+Paid to Ramesh Kumar
+Completed
+9 Oct 2026, 10:32 am
+Central Bank of India XXXXXX1234
+UPI transaction ID
+412345678901
+To: RAMESH KUMAR
+ramesh@okaxis
+From: SHUBHAM THAKUR (Central Bank of India)
+shubham@okcbin
+Google transaction ID
+CICAgOD4xYzABC
+---
+amount=40.00
+direction=DEBIT
+channel=UPI
+payee=Ramesh Kumar
+vpa=ramesh@okaxis
+ref=412345678901
+last4=1234
+date=2026-10-09
+time=10:32
+warnings=

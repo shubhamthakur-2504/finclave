@@ -1,0 +1,10 @@
+40
+Paid to Ramesh Kumar
+9 Oct 2026, 10:32 am
+UPI transaction ID	412345678901
+---
+amount=40.00
+direction=DEBIT
+payee=Ramesh Kumar
+ref=412345678901
+warnings=AMOUNT_UNCERTAIN
