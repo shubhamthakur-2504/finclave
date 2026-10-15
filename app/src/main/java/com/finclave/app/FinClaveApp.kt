@@ -9,6 +9,10 @@ import com.finclave.app.data.db.FinClaveDatabase
 import com.finclave.app.importer.StatementImporter
 import com.finclave.app.security.AppLock
 import com.finclave.app.security.Prefs
+import com.finclave.app.widget.WidgetRefresher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 class FinClaveApp : Application() {
 
@@ -24,11 +28,15 @@ class FinClaveApp : Application() {
 
 /** The app's object graph, built by hand. Everything is created on first use. */
 class AppContainer(context: Context) {
+    /** Lives as long as the process; for work that must outlast any one screen. */
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     val prefs = Prefs(context)
     val appLock = AppLock(context, prefs)
+    private val widgetRefresher by lazy { WidgetRefresher(context, appScope) }
     val database: FinClaveDatabase by lazy { FinClaveDatabase.open(context) }
-    val ingestor: Ingestor by lazy { Ingestor(database) }
-    val repository: Repository by lazy { Repository(database, ingestor) }
+    val ingestor: Ingestor by lazy { Ingestor(database, widgetRefresher) }
+    val repository: Repository by lazy { Repository(database, ingestor, widgetRefresher) }
     val statementImporter: StatementImporter by lazy { StatementImporter(context, repository, ingestor) }
 }
 

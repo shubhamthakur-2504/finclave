@@ -2,6 +2,13 @@
 
 package com.finclave.app.ui.settings
 
+import android.app.StatusBarManager
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.Context
+import android.graphics.drawable.Icon
+import android.os.Build
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -32,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -41,6 +49,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.finclave.app.FinClaveApp
+import com.finclave.app.R
+import com.finclave.app.quickadd.QuickAddTileService
+import com.finclave.app.widget.CashChipsWidgetReceiver
+import com.finclave.app.widget.CashKeypadWidgetReceiver
 import com.finclave.app.data.Repository
 import com.finclave.app.data.Timestamps
 import com.finclave.app.data.db.AccountEntity
@@ -131,6 +143,9 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = viewModel(
             )
 
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
+            QuickCaptureSection()
+
+            HorizontalDivider(Modifier.padding(vertical = 12.dp))
             SectionTitle("Accounts")
             accounts.forEach { account ->
                 Column(
@@ -163,6 +178,56 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = viewModel(
             },
             onDismiss = { dialog = null },
         )
+    }
+}
+
+/** Shortcuts to put cash entry one tap away from anywhere on the phone. */
+@Composable
+private fun QuickCaptureSection() {
+    val context = LocalContext.current
+    val widgets = remember { AppWidgetManager.getInstance(context) }
+    SectionTitle("Quick cash entry")
+    Text(
+        "Log cash without opening the app: from the notification shade, the home screen, or by long-pressing the FinClave icon.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp),
+    )
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        TextButton(onClick = { requestTile(context) }, modifier = Modifier.padding(horizontal = 8.dp)) {
+            Text("Add the \"Add cash\" tile to Quick Settings")
+        }
+    } else {
+        Text(
+            "To add the tile: pull down Quick Settings, tap the pencil, and drag \"Add cash\" in.",
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+    }
+    if (widgets.isRequestPinAppWidgetSupported) {
+        TextButton(
+            onClick = { widgets.requestPinAppWidget(ComponentName(context, CashChipsWidgetReceiver::class.java), null, null) },
+            modifier = Modifier.padding(horizontal = 8.dp),
+        ) { Text("Add the cash widget (categories)") }
+        TextButton(
+            onClick = { widgets.requestPinAppWidget(ComponentName(context, CashKeypadWidgetReceiver::class.java), null, null) },
+            modifier = Modifier.padding(horizontal = 8.dp),
+        ) { Text("Add the keypad widget") }
+    }
+}
+
+@androidx.annotation.RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private fun requestTile(context: Context) {
+    val statusBar = context.getSystemService(StatusBarManager::class.java) ?: return
+    statusBar.requestAddTileService(
+        ComponentName(context, QuickAddTileService::class.java),
+        context.getString(R.string.tile_label),
+        Icon.createWithResource(context, R.drawable.ic_tile_cash),
+        context.mainExecutor,
+    ) { result ->
+        if (result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED) {
+            Toast.makeText(context, "The tile is already in Quick Settings", Toast.LENGTH_SHORT).show()
+        }
     }
 }
 

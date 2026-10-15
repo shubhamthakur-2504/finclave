@@ -70,6 +70,10 @@ object SeedData {
     const val CASH_ACCOUNT_NAME = "Cash"
     const val BANK_CHARGES = "Bank Charges"
     const val INTEREST = "Interest"
+    const val MISC = "Misc"
+
+    /** Shown on the quick-add screen and widgets until the user's own habits take over. */
+    val quickDefaults = listOf("Chai & Snacks", "Transport", "Groceries", "Food & Dining", "Milk & Dairy", MISC)
 
     val categories: List<Triple<String, String, CategoryType>> = listOf(
         Triple("Groceries", "🛒", CategoryType.ESSENTIAL),
@@ -87,7 +91,7 @@ object SeedData {
         Triple("Education", "📚", CategoryType.ESSENTIAL),
         Triple("Travel", "✈️", CategoryType.DISCRETIONARY),
         Triple(BANK_CHARGES, "🏦", CategoryType.BANK_CHARGE),
-        Triple("Misc", "📦", CategoryType.OTHER),
+        Triple(MISC, "📦", CategoryType.OTHER),
         Triple("Salary", "💼", CategoryType.INCOME),
         Triple(INTEREST, "💰", CategoryType.INCOME),
         Triple("Other Income", "➕", CategoryType.INCOME),

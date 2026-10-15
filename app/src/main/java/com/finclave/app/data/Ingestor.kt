@@ -48,7 +48,7 @@ data class IngestSummary(val added: Int, val updated: Int, val unchanged: Int, v
  * Ingesting the same thing twice changes nothing; a second sighting from another source only
  * fills in what the first one was missing.
  */
-class Ingestor(private val db: FinClaveDatabase) {
+class Ingestor(private val db: FinClaveDatabase, private val onChange: ChangeListener = ChangeListener {}) {
 
     private val transactions = db.transactionDao()
     private val payees = db.payeeDao()
@@ -131,7 +131,7 @@ class Ingestor(private val db: FinClaveDatabase) {
             }
         }
         IngestSummary(added, updated, unchanged, lastId)
-    }
+    }.also { if (it.added + it.updated > 0) onChange.onDataChanged() }
 
     /** Keeps text that could not be parsed, so the parser can be improved against it later. */
     suspend fun recordUnparsed(source: Source, origin: String, rawText: String) {

@@ -23,7 +23,56 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- Cash quick-add, opened by the tile, the widgets and the launcher shortcut. Exported for the
+             shortcut; another app can at most pre-select a category, and nothing saves without a tap. -->
+        <activity
+            android:name=".quickadd.QuickAddActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/quick_add_label"
+            android:taskAffinity=""
+            android:theme="@style/Theme.FinClave.Translucent"
+            android:windowSoftInputMode="adjustResize" />
+
+        <service
+            android:name=".quickadd.QuickAddTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_cash"
+            android:label="@string/tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <receiver
+            android:name=".widget.CashChipsWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_chips_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_chips_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.CashKeypadWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_keypad_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_keypad_info" />
+        </receiver>
 
         <!-- Share target: a UPI receipt (text or screenshot) or a bank message shared from any app. -->
         <activity

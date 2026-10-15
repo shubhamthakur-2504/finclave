@@ -57,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.finclave.app.data.Totals
+import com.finclave.app.quickadd.QuickAddActivity
 import com.finclave.app.data.db.TxnKind
 import com.finclave.app.data.db.TxnRow
 import com.finclave.app.ui.common.CategoryAvatar
@@ -94,7 +96,10 @@ fun HomeScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val categories by viewModel.categories.collectAsStateWithLifecycle()
+    val cash by viewModel.cash.collectAsStateWithLifecycle()
     var picking by remember { mutableStateOf<TxnRow?>(null) }
+    var counting by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
 
     Scaffold(
         topBar = {
@@ -125,6 +130,13 @@ fun HomeScreen(
                     item(key = "month") {
                         MonthSummary(state, onPrevious = viewModel::previousMonth, onNext = viewModel::nextMonth)
                     }
+                    item(key = "cash") {
+                        CashCard(
+                            cash = cash,
+                            onQuickAdd = { context.startActivity(QuickAddActivity.intent(context)) },
+                            onCount = { counting = true },
+                        )
+                    }
                 }
                 item(key = "filters") {
                     FilterRow(state, onFilter = viewModel::setFilter)
@@ -144,6 +156,17 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
+    if (counting) {
+        CountCashDialog(
+            cash = cash,
+            onSave = { counted, logShortfall ->
+                viewModel.countCash(counted, logShortfall)
+                counting = false
+            },
+            onDismiss = { counting = false },
+        )
     }
 
     picking?.let { row ->

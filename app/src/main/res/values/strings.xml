@@ -2,4 +2,12 @@
 <resources>
     <string name="app_name">FinClave</string>
     <string name="share_target_label">Add to FinClave</string>
+    <string name="quick_add_label">Add cash</string>
+    <string name="tile_label">Add cash</string>
+    <string name="widget_chips_label">FinClave cash</string>
+    <string name="widget_chips_description">Cash in hand and one-tap categories that open the cash keypad.</string>
+    <string name="widget_keypad_label">FinClave cash keypad</string>
+    <string name="widget_keypad_description">Type an amount and tap a category: saved without opening the app.</string>
+    <string name="shortcut_add_cash">Add cash</string>
+    <string name="shortcut_add_cash_long">Add a cash payment</string>
 </resources>

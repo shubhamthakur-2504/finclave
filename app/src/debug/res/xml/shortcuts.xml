@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_tile_cash"
+        android:shortcutId="add_cash"
+        android:shortcutLongLabel="@string/shortcut_add_cash_long"
+        android:shortcutShortLabel="@string/shortcut_add_cash">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.finclave.app.quickadd.QuickAddActivity"
+            android:targetPackage="com.finclave.app.debug" />
+    </shortcut>
+</shortcuts>

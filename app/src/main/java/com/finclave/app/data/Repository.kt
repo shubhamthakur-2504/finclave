@@ -9,6 +9,7 @@ import com.finclave.app.data.db.CategoryType
 import com.finclave.app.data.db.FinClaveDatabase
 import com.finclave.app.data.db.PayeeAliasEntity
 import com.finclave.app.data.db.PayeeEntity
+import com.finclave.app.data.db.SeedData
 import com.finclave.app.data.db.Source
 import com.finclave.app.data.db.TransactionEntity
 import com.finclave.app.data.db.TxnKind
@@ -18,7 +19,14 @@ import com.finclave.parsers.DedupKeys
 import com.finclave.parsers.Direction
 import com.finclave.parsers.Names
 import com.finclave.parsers.ParsedTransaction
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import java.time.YearMonth
 import java.util.UUID
 
@@ -37,7 +45,17 @@ data class EditorInput(
     val rememberCategoryForPayee: Boolean,
 )
 
-class Repository(private val db: FinClaveDatabase, private val ingestor: Ingestor) {
+/**
+ * Cash in hand, anchored on the last time the user counted their cash.
+ * [balancePaise] = what was counted + every cash movement since.
+ */
+data class CashInHand(val balancePaise: Long, val countedPaise: Long, val countedAt: Long)
+
+class Repository(
+    private val db: FinClaveDatabase,
+    private val ingestor: Ingestor,
+    private val onChange: ChangeListener = ChangeListener {},
+) {
 
     private val transactions = db.transactionDao()
     private val payees = db.payeeDao()
@@ -60,6 +78,7 @@ class Repository(private val db: FinClaveDatabase, private val ingestor: Ingesto
 
     suspend fun getTransaction(id: Long): TransactionEntity? = transactions.getById(id)
     suspend fun getPayee(id: Long): PayeeEntity? = payees.getById(id)
+    suspend fun getCategory(id: Long): CategoryEntity? = categories.getById(id)
     suspend fun getAccounts(): List<AccountEntity> = accounts.getAll()
     suspend fun latestMonth(): YearMonth? = transactions.latestOccurredAt()?.let(Timestamps::monthOf)
 
@@ -136,6 +155,7 @@ class Repository(private val db: FinClaveDatabase, private val ingestor: Ingesto
             ),
         )
         rememberCategory(id, input)
+        onChange.onDataChanged()
     }
 
     /**
@@ -175,19 +195,29 @@ class Repository(private val db: FinClaveDatabase, private val ingestor: Ingesto
         }
     }
 
-    suspend fun deleteTransaction(id: Long) = transactions.softDelete(id, System.currentTimeMillis())
+    suspend fun deleteTransaction(id: Long) {
+        transactions.softDelete(id, System.currentTimeMillis())
+        onChange.onDataChanged()
+    }
 
     // ---- categories and accounts
 
     suspend fun addCategory(name: String, icon: String, type: CategoryType): Long =
         categories.insert(CategoryEntity(name = name.trim(), icon = icon.trim(), type = type, sortOrder = categories.maxSortOrder() + 1))
+            .also { onChange.onDataChanged() }
 
-    suspend fun updateCategory(category: CategoryEntity) = categories.update(category.copy(name = category.name.trim(), icon = category.icon.trim()))
+    suspend fun updateCategory(category: CategoryEntity) {
+        categories.update(category.copy(name = category.name.trim(), icon = category.icon.trim()))
+        onChange.onDataChanged()
+    }
 
     suspend fun countTransactionsIn(categoryId: Long): Int = transactions.countForCategory(categoryId)
 
     /** Transactions in the category become uncategorised (the foreign key nulls them); none are deleted. */
-    suspend fun deleteCategory(category: CategoryEntity) = categories.delete(category)
+    suspend fun deleteCategory(category: CategoryEntity) {
+        categories.delete(category)
+        onChange.onDataChanged()
+    }
 
     suspend fun addAccount(name: String, type: AccountType, bankName: String? = null, last4: String? = null): Long =
         accounts.insert(
@@ -203,7 +233,108 @@ class Repository(private val db: FinClaveDatabase, private val ingestor: Ingesto
         accounts.update(account.copy(balancePaise = balancePaise, balanceAsOf = asOf))
     }
 
-    private companion object {
-        const val SEARCH_LIMIT = 300
+    // ---- quick cash entry
+
+    /** One-tap entry from the quick-add screen or a widget: now, no payee, default kind for the direction. */
+    suspend fun saveQuick(amountPaise: Long, direction: Direction, categoryId: Long?, accountId: Long?, note: String?): Long =
+        saveNew(
+            EditorInput(
+                amountPaise = amountPaise,
+                direction = direction,
+                occurredAt = System.currentTimeMillis(),
+                hasTime = true,
+                payeeName = null,
+                categoryId = categoryId,
+                kind = if (direction == Direction.DEBIT) TxnKind.SPEND else TxnKind.INCOME,
+                accountId = accountId,
+                notes = note?.trim()?.ifEmpty { null },
+                rememberCategoryForPayee = false,
+            ),
+            Source.MANUAL,
+            "quick-add",
+            null,
+            null,
+        )
+
+    suspend fun cashAccount(): AccountEntity? = accounts.getAll().firstOrNull { it.type == AccountType.CASH }
+
+    /** Categories for one-tap cash entry: the user's most used for cash in the last 90 days, then defaults. */
+    suspend fun quickCategories(limit: Int): List<CategoryEntity> {
+        val all = categories.getAll()
+        val byId = all.associateBy { it.id }
+        val since = System.currentTimeMillis() - QUICK_HISTORY_MILLIS
+        val used = cashAccount()?.let { transactions.mostUsedCategoryIds(it.id, since, limit) }.orEmpty().mapNotNull(byId::get)
+        val defaults = SeedData.quickDefaults.mapNotNull { name -> all.firstOrNull { it.name.equals(name, ignoreCase = true) } }
+        val rest = all.filter { it.type != CategoryType.INCOME }
+        return (used + defaults + rest).distinctBy { it.id }.take(limit)
+    }
+
+    /** Re-ranks whenever a category or a transaction changes. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeQuickCategories(limit: Int): Flow<List<CategoryEntity>> =
+        combine(categories.observeAll(), transactions.observeCount()) { _, _ -> Unit }.mapLatest { quickCategories(limit) }
+
+    // ---- cash in hand
+
+    /** Null until the user has counted their cash once: before that there is nothing honest to start from. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeCashInHand(): Flow<CashInHand?> = accounts.observeAll()
+        .map { all -> all.firstOrNull { it.type == AccountType.CASH } }
+        .distinctUntilChanged()
+        .flatMapLatest { cash ->
+            val counted = cash?.balancePaise
+            val countedAt = cash?.balanceAsOf
+            if (cash == null || counted == null || countedAt == null) {
+                flowOf(null)
+            } else {
+                transactions.observeCashMovementSince(cash.id, countedAt).map { CashInHand(counted + it, counted, countedAt) }
+            }
+        }
+
+    suspend fun cashInHand(): CashInHand? {
+        val cash = cashAccount() ?: return null
+        val counted = cash.balancePaise ?: return null
+        val countedAt = cash.balanceAsOf ?: return null
+        return CashInHand(counted + transactions.cashMovementSince(cash.id, countedAt), counted, countedAt)
+    }
+
+    /**
+     * Records what the user actually counted in their wallet. When it's less than expected and
+     * [logShortfall] is set, the gap is saved as one "unaccounted" cash spend just before the
+     * count, so spending totals stay honest without logging every chai.
+     */
+    suspend fun countCash(countedPaise: Long, logShortfall: Boolean) {
+        val cash = cashAccount() ?: return
+        val now = System.currentTimeMillis()
+        val expected = cashInHand()?.balancePaise
+        if (logShortfall && expected != null && expected > countedPaise) {
+            saveNew(
+                EditorInput(
+                    amountPaise = expected - countedPaise,
+                    direction = Direction.DEBIT,
+                    // Just before the count, so it closes the old period instead of opening the new one.
+                    occurredAt = now - 1,
+                    hasTime = true,
+                    payeeName = null,
+                    categoryId = categories.findByName(SeedData.MISC)?.id,
+                    kind = TxnKind.SPEND,
+                    accountId = cash.id,
+                    notes = UNACCOUNTED_NOTE,
+                    rememberCategoryForPayee = false,
+                ),
+                Source.MANUAL,
+                "cash-count",
+                null,
+                null,
+            )
+        }
+        accounts.update(cash.copy(balancePaise = countedPaise, balanceAsOf = now))
+        onChange.onDataChanged()
+    }
+
+    companion object {
+        const val UNACCOUNTED_NOTE = "Unaccounted cash"
+        private const val SEARCH_LIMIT = 300
+        private const val QUICK_HISTORY_MILLIS = 90L * 24 * 60 * 60 * 1000
     }
 }

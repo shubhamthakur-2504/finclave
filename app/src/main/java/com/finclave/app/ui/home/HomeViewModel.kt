@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.finclave.app.FinClaveApp
+import com.finclave.app.data.CashInHand
 import com.finclave.app.data.Repository
 import com.finclave.app.data.Timestamps
 import com.finclave.app.data.Totals
@@ -57,6 +58,9 @@ class HomeViewModel(private val repository: Repository) : ViewModel() {
     val categories: StateFlow<List<CategoryEntity>> =
         repository.observeCategories().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val cash: StateFlow<CashInHand?> =
+        repository.observeCashInHand().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     private val searchTerm = combine(searching, query.debounce(200)) { on, q -> if (on) q.trim() else "" }.distinctUntilChanged()
 
     private val rows = combine(month, searchTerm) { m, q -> m to q }.flatMapLatest { (m, q) ->
@@ -102,6 +106,10 @@ class HomeViewModel(private val repository: Repository) : ViewModel() {
     fun setSearching(on: Boolean) {
         searching.value = on
         if (!on) query.value = ""
+    }
+
+    fun countCash(countedPaise: Long, logShortfall: Boolean) {
+        viewModelScope.launch { repository.countCash(countedPaise, logShortfall) }
     }
 
     fun setCategory(transactionId: Long, categoryId: Long?, rememberForPayee: Boolean) {

@@ -60,6 +60,39 @@ interface TransactionDao {
     @Query("SELECT COUNT(*) FROM transactions WHERE category_id = :categoryId AND is_deleted = 0")
     suspend fun countForCategory(categoryId: Long): Int
 
+    /**
+     * Net cash movement after [since]: money in and out of the cash account, plus ATM
+     * withdrawals from any other account (cash taken out lands in your pocket).
+     */
+    @Query(
+        """SELECT COALESCE(SUM(CASE
+              WHEN account_id = :cashAccountId AND direction = 'CREDIT' THEN amount_paise
+              WHEN account_id = :cashAccountId AND direction = 'DEBIT' THEN -amount_paise
+              WHEN channel = 'ATM' AND direction = 'DEBIT' AND kind != 'REVERSED' THEN amount_paise
+              ELSE 0 END), 0)
+           FROM transactions WHERE is_deleted = 0 AND occurred_at > :since""",
+    )
+    fun observeCashMovementSince(cashAccountId: Long, since: Long): Flow<Long>
+
+    @Query(
+        """SELECT COALESCE(SUM(CASE
+              WHEN account_id = :cashAccountId AND direction = 'CREDIT' THEN amount_paise
+              WHEN account_id = :cashAccountId AND direction = 'DEBIT' THEN -amount_paise
+              WHEN channel = 'ATM' AND direction = 'DEBIT' AND kind != 'REVERSED' THEN amount_paise
+              ELSE 0 END), 0)
+           FROM transactions WHERE is_deleted = 0 AND occurred_at > :since""",
+    )
+    suspend fun cashMovementSince(cashAccountId: Long, since: Long): Long
+
+    /** The categories most used for money out of [accountId] since [since], most used first. */
+    @Query(
+        """SELECT category_id FROM transactions
+           WHERE is_deleted = 0 AND category_id IS NOT NULL AND account_id = :accountId
+             AND direction = 'DEBIT' AND occurred_at >= :since
+           GROUP BY category_id ORDER BY COUNT(*) DESC, MAX(occurred_at) DESC LIMIT :limit""",
+    )
+    suspend fun mostUsedCategoryIds(accountId: Long, since: Long, limit: Int): List<Long>
+
     @Insert
     suspend fun insert(transaction: TransactionEntity): Long
 
@@ -102,6 +135,12 @@ interface CategoryDao {
 
     @Query("SELECT * FROM categories ORDER BY sort_order, name COLLATE NOCASE")
     fun observeAll(): Flow<List<CategoryEntity>>
+
+    @Query("SELECT * FROM categories ORDER BY sort_order, name COLLATE NOCASE")
+    suspend fun getAll(): List<CategoryEntity>
+
+    @Query("SELECT * FROM categories WHERE id = :id")
+    suspend fun getById(id: Long): CategoryEntity?
 
     @Query("SELECT * FROM categories WHERE name = :name COLLATE NOCASE LIMIT 1")
     suspend fun findByName(name: String): CategoryEntity?
