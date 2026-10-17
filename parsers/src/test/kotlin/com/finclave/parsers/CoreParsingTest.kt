@@ -181,6 +181,39 @@ class NarrationParserTest {
     }
 
     @Test
+    fun centralBankRemarkAndName() {
+        val credit = NarrationParser.parse("UPI/RRN 736953494511/Payment from PhonePe_Sumit Ka")
+        assertEquals(Channel.UPI, credit.channel)
+        assertEquals("736953494511", credit.refNo)
+        assertEquals("Sumit Ka", credit.payeeName)
+        assertNull(credit.note)
+
+        val upi = NarrationParser.parse("UPI/RRN 130805723498/UPI_VIVEKKUMAR PARMA TIWARI")
+        assertEquals("VIVEKKUMAR PARMA TIWARI", upi.payeeName)
+        assertEquals("130805723498", upi.refNo)
+
+        val titled = NarrationParser.parse("UPI/RRN 783853227856/Pay_Mr RAMESH KUMAR")
+        assertEquals("RAMESH KUMAR", titled.payeeName)
+
+        val mandate = NarrationParser.parse("UPI/RRN 564424842776/MandateExecute_Mr RAMESH KUM")
+        assertEquals("RAMESH KUM", mandate.payeeName)
+        assertEquals("MandateExecute", mandate.note)
+
+        // One underscore inside a single word is not the remark_name shape.
+        assertEquals("BIG_BAZAAR", NarrationParser.parse("UPI/427412345601/BIG_BAZAAR").payeeName)
+    }
+
+    @Test
+    fun truncatedNamesMatchTheFullName() {
+        assertTrue(Names.isSamePerson("Mr SHUBH", "SHUBHAM KAILASH THAKUR"))
+        assertTrue(Names.isSamePerson("SHUBHAM KAI", "SHUBHAM KAILASH THAKUR"))
+        assertTrue(Names.isSamePerson("Mr SHUBHAM KAILASH THAKUR", "SHUBHAM KAILASH THAKUR"))
+        assertFalse(Names.isSamePerson("THAKUR", "SHUBHAM KAILASH THAKUR"))
+        assertFalse(Names.isSamePerson("Sumit Ka", "SHUBHAM KAILASH THAKUR"))
+        assertFalse(Names.isSamePerson("SHU", "SHUBHAM KAILASH THAKUR"))
+    }
+
+    @Test
     fun channelsThatAreNotTransfers() {
         assertEquals(Channel.ATM, NarrationParser.parse("ATM WDL-ATM CASH 1234 MAIN ROAD").channel)
         assertEquals(Channel.POS, NarrationParser.parse("PCD/1234/SWIGGY/BANGALORE").channel)

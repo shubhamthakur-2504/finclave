@@ -4,7 +4,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 /** Bump when parser behaviour changes, so stored raw events can be re-parsed selectively. */
-const val PARSER_VERSION = 1
+const val PARSER_VERSION = 2
 
 enum class Direction { DEBIT, CREDIT }
 

@@ -1,0 +1,28 @@
+Transaction Successful
+08:54 pm on 13 Oct 2026
+Paid to
+MYJIO	7299
+M
+myjio4.easebuzz@hdfcbank
+Transfer Details
+Message
+Pay
+PhonePe Transaction ID
+T2610132054000000000001
+Debited from
+XXXX1234	F299
+UTR: 712345678901
+Powered by
+UPIAXIS BANK
+LNPND PAYAENTS NTERrACE
+---
+amount=299.00
+direction=DEBIT
+channel=UPI
+payee=MYJIO
+vpa=myjio4.easebuzz@hdfcbank
+ref=712345678901
+last4=1234
+date=2026-10-13
+time=20:54
+warnings=AMOUNT_UNCERTAIN

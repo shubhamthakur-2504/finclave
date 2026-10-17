@@ -97,6 +97,10 @@ fun TxnRow.title(): String =
         ?: txn.notes?.takeIf { txn.channel == Channel.CASH || txn.source == Source.MANUAL }
         ?: when (txn.channel) {
             Channel.ATM, Channel.INTEREST, Channel.CHARGES, Channel.CASH -> txn.channel.label
+            // A transfer whose bank text names nobody is only codes (UPI/RRN 4123.../...); the
+            // full narration is still shown in the details.
+            Channel.UPI, Channel.IMPS, Channel.NEFT, Channel.RTGS ->
+                txn.channel.label + if (txn.direction == Direction.CREDIT) " received" else " payment"
             else -> txn.narration ?: txn.channel.label
         }
 

@@ -30,6 +30,8 @@ object UpiReceiptParser : TextParser {
     private val AMOUNT_LABEL_INLINE = Regex("""(?i)^(?:total\s+)?amount(?:\s+paid)?\s*[:\-]?\s*$NUMBER\s*$""")
     /** A line that is nothing but a number, optionally led by one stray glyph (how OCR renders ₹). */
     private val BARE_NUMBER_LINE = Regex("""^[^\d\s]?\s?$NUMBER$""")
+    /** The same, but the stray glyph is required: "F299", "Z 1,250". */
+    private val GLYPH_NUMBER = Regex("""^[^\d\s]\s?$NUMBER$""")
     private val BALANCE_BEFORE = Regex("""(?i)(bal|balance|limit|cashback|reward|rewards|won|earned)\s*(is|:|-|of)?\s*$""")
 
     private val DEBIT_SIGNAL = Regex(
@@ -138,16 +140,28 @@ object UpiReceiptParser : TextParser {
                 BARE_NUMBER_LINE.find(lines[i + 1])?.let { return Money.toPaise(it.groupValues[1]) }
             }
         }
-        // Last resort: OCR dropped or mangled the rupee sign. Take the first line that is just a number.
-        for (line in lines) {
-            val m = BARE_NUMBER_LINE.find(line) ?: continue
-            val number = m.groupValues[1]
-            val plainDigits = number.none { it == ',' || it == '.' }
-            if (plainDigits && number.length >= 7) continue // an id or phone number, not money
-            warnings.add(ParseWarning.AMOUNT_UNCERTAIN)
-            return Money.toPaise(number)
+        // Last resort: OCR dropped or mangled the rupee sign.
+        // First a number led by the glyph OCR made of the ₹ ("F299"), alone on its line or in its
+        // own screen column. This beats a bare number, because OCR also reads ₹ as a digit
+        // (PhonePe's "₹299" came out as both "F299" and "7299").
+        val pieces = lines.flatMap { it.split('\t') }.map { it.trim() }
+        for (piece in pieces) {
+            val m = GLYPH_NUMBER.find(piece) ?: continue
+            amountOrNull(m.groupValues[1])?.let { warnings.add(ParseWarning.AMOUNT_UNCERTAIN); return it }
+        }
+        // Then a line that is just a number, then a screen column that is just a number.
+        for (candidate in lines + pieces) {
+            val m = BARE_NUMBER_LINE.find(candidate) ?: continue
+            amountOrNull(m.groupValues[1])?.let { warnings.add(ParseWarning.AMOUNT_UNCERTAIN); return it }
         }
         return null
+    }
+
+    /** Null for numbers that are ids or phone numbers rather than money. */
+    private fun amountOrNull(number: String): Long? {
+        val plainDigits = number.none { it == ',' || it == '.' }
+        if (plainDigits && number.length >= 7) return null
+        return Money.toPaise(number)
     }
 
     private class Labelled(val value: String, val lineIndex: Int)

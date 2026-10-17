@@ -38,6 +38,23 @@ object Names {
         }
     }
 
+    private val HONORIFIC = Regex("""^(?:MR|MRS|MS|MISS|SHRI|SMT|KUM)\.?\s+(?=\S)""", RegexOption.IGNORE_CASE)
+
+    /** "Mr RAMESH KUMAR" -> "RAMESH KUMAR", so one person is one payee with or without the title. */
+    fun stripHonorific(name: String): String = HONORIFIC.replace(name.trim(), "")
+
+    /**
+     * True when [candidate] names the same person as [fullName], allowing for the bank having
+     * cut the candidate short ("Mr SHUBH", "SHUBHAM KAI" for "SHUBHAM KAILASH THAKUR").
+     * Every word but the last must match exactly; the last may be a prefix.
+     */
+    fun isSamePerson(candidate: String, fullName: String): Boolean {
+        val short = normalize(stripHonorific(candidate)).split(' ').filter { it.isNotEmpty() }
+        val full = normalize(stripHonorific(fullName)).split(' ').filter { it.isNotEmpty() }
+        if (short.isEmpty() || short.sumOf { it.length } < 4 || short.size > full.size) return false
+        return short.indices.all { i -> if (i == short.lastIndex) full[i].startsWith(short[i]) else full[i] == short[i] }
+    }
+
     /** A readable stand-in when only a UPI ID is known: "ramesh.milk@okaxis" -> "ramesh.milk". */
     fun fromVpa(vpa: String): String = vpa.substringBefore('@')
 }

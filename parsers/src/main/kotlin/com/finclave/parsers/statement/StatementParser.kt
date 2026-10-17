@@ -4,6 +4,7 @@ import com.finclave.parsers.Channel
 import com.finclave.parsers.Dates
 import com.finclave.parsers.Direction
 import com.finclave.parsers.Money
+import com.finclave.parsers.Names
 import com.finclave.parsers.NarrationParser
 import com.finclave.parsers.ParsedTransaction
 import java.time.LocalDate
@@ -129,10 +130,16 @@ object StatementParser {
 
         val preamble = table.take(header.rowIndex).flatten().filter { it.isNotBlank() }.joinToString(" ")
         val accountLast4 = findAccountLast4(preamble)
+        val holderNames = findHolderNames(
+            table.filterIndexed { i, cells ->
+                val dateCell = (cols[Role.DATE] ?: cols[Role.VALUE_DATE])?.let { cells.getOrNull(it) }
+                i < header.rowIndex || (i > header.rowIndex && dateCell?.let(Dates::parseCell) == null)
+            },
+        )
         return StatementResult(
             bankName = findBank(preamble) ?: fileName?.let(::findBank),
             accountLast4 = accountLast4,
-            transactions = usable.map { toTransaction(it, accountLast4) },
+            transactions = usable.map { toTransaction(it, accountLast4, holderNames) },
             unreadableRows = unreadable,
             hasBalanceColumn = cols[Role.BALANCE] != null,
             balanceChecks = checks,
@@ -141,17 +148,20 @@ object StatementParser {
         )
     }
 
-    private fun toTransaction(row: Row, accountLast4: String?): ParsedTransaction {
+    private fun toTransaction(row: Row, accountLast4: String?, holderNames: List<String>): ParsedTransaction {
         val info = NarrationParser.parse(row.narration)
         val refFromCell = row.refCell?.let(::normalizeRefCell)
         val transfer = info.channel in setOf(Channel.UPI, Channel.IMPS, Channel.NEFT, Channel.RTGS)
+        // Some banks (Central Bank of India) print the sender's name on every UPI row, which on a
+        // debit is the account holder. That is not who was paid, so it is no payee at all.
+        val payeeName = info.payeeName?.takeUnless { name -> holderNames.any { Names.isSamePerson(name, it) } }
         return ParsedTransaction(
             amountPaise = row.amountPaise,
             direction = row.direction!!,
             channel = info.channel,
             date = row.date,
             time = row.time,
-            payeeName = info.payeeName,
+            payeeName = payeeName,
             vpa = info.vpa,
             // The narration's reference is the network's own (RRN/UTR); the ref column is often a cheque or branch number.
             refNo = info.refNo ?: refFromCell.takeIf { transfer || info.channel == Channel.CHEQUE },
@@ -235,6 +245,29 @@ object StatementParser {
     private val ACCOUNT_NUMBER = Regex(
         """(?i)\b(?:a/c|acc(?:oun)?t)\b\.?\s*(?:no|number|num)?\b\.?\s*[:#\-]?[\s_']*([0-9Xx*][0-9Xx*\- ]{5,24})""",
     )
+
+    private val HOLDER_PATTERNS = listOf(
+        Regex("""\bDOWNLOADED BY\s+([A-Z][A-Z .]{2,60}?)\s+ON\b"""),
+        Regex("""\b(?:CUSTOMER|ACCOUNT|A/C)\s*(?:HOLDER)?\s*NAME\s*[:\-]\s*([A-Z][A-Z .]{2,60})"""),
+        Regex("""^NAME\s*[:\-]\s*([A-Z][A-Z .]{2,60})$"""),
+        Regex("""^((?:MR|MRS|MS|MISS|SHRI|SMT)\.?\s+[A-Z][A-Z .]{2,60})$"""),
+    )
+
+    /** The account holder's name, from the lines around the table that state it. */
+    private fun findHolderNames(table: List<List<String>>): List<String> {
+        val names = LinkedHashSet<String>()
+        for (cell in table.asSequence().flatten()) {
+            if (cell.isBlank()) continue
+            for (line in cell.uppercase().lines()) {
+                val trimmed = line.trim()
+                for (pattern in HOLDER_PATTERNS) {
+                    val name = pattern.find(trimmed)?.groupValues?.get(1)?.trim()?.trimEnd('.') ?: continue
+                    if (name.count { it.isLetter() } >= 4) names.add(name)
+                }
+            }
+        }
+        return names.toList()
+    }
 
     private fun findAccountLast4(preamble: String): String? {
         for (m in ACCOUNT_NUMBER.findAll(preamble)) {

@@ -28,12 +28,14 @@ object NarrationParser {
     private val IFSC = Regex("""^[A-Z]{4}0[A-Z0-9]{6}$""")
     private val MASKED_ACCOUNT = Regex("""^[\dXx*]*[Xx*]{2,}[\dXx*]*$""")
     private val TRANSFER_REF = Regex("""^[A-Z]{1,8}\d{6,}[A-Z0-9]*$""")
+    /** A label in front of a reference number: "RRN 412345678901", "UTR:4123...". */
+    private val REF_LABEL = Regex("""^(?:RRN|UTR|REF(?:ERENCE)?(?: ?NO)?|TXN(?: ?ID)?)[\s.:#-]*(?=\d)""", RegexOption.IGNORE_CASE)
 
     private val NOISE_WORDS = setOf(
         "TO", "BY", "TRANSFER", "TRF", "TFR", "UPI", "UPIAR", "UPIAB", "IMPS", "NEFT", "RTGS", "MMT",
         "DR", "CR", "P2A", "P2M", "P2V", "P2P", "IN", "OUT", "REV", "RET", "MB", "MOB", "INB", "IB",
         "INET", "FT", "NA", "INWARD", "OUTWARD", "INW", "OUTW", "REVERSAL", "RETURN", "REFUND", "MOBILE",
-        "BANKING", "FUND", "FUNDS",
+        "BANKING", "FUND", "FUNDS", "XUTR",
     )
 
     private val GENERIC_NOTE = Regex(
@@ -98,7 +100,7 @@ object NarrationParser {
             else -> null
         }
         var tokens = (if (delimiter != null) text.split(delimiter) else splitUndelimited(text))
-            .map { it.trim().trim('-', '.', ':', ',').trim() }
+            .map { REF_LABEL.replace(it.trim(), "").trim('-', '.', ':', ',').trim() }
             .filter { it.isNotEmpty() }
         if (delimiter == '-') tokens = rejoinHyphenatedVpa(tokens)
 
@@ -128,6 +130,13 @@ object NarrationParser {
                 if (refNo == null && channel != Channel.UPI && TRANSFER_REF.matches(compact)) refNo = compact
                 continue
             }
+            val remarkAndName = splitRemarkAndName(token)
+            if (remarkAndName != null) {
+                // The name is the payee; the remark is the note, so it goes after.
+                candidates.add(remarkAndName.second)
+                remarkAndName.first?.let { candidates.add(it) }
+                continue
+            }
             candidates.add(stripNoisePrefix(token))
         }
 
@@ -141,7 +150,7 @@ object NarrationParser {
 
         return Info(
             channel = channel,
-            payeeName = payee,
+            payeeName = payee?.let(Names::stripHonorific),
             vpa = vpa,
             refNo = refNo,
             note = note,
@@ -161,6 +170,24 @@ object NarrationParser {
         val nameBefore = tokens.subList(0, at - 1).any { !isNoise(it.uppercase()) }
         if (previous.contains(' ') || !nameBefore || isNoise(previous.uppercase())) return tokens
         return tokens.subList(0, at - 1) + listOf(previous + "-" + tokens[at]) + tokens.subList(at + 1, tokens.size)
+    }
+
+    /**
+     * Central Bank of India joins the UPI remark and the sender's name with one underscore:
+     * "Pay_Mr RAMESH KUMAR", "Payment from PhonePe_SURESH KU", "UPI_AMIT SHARMA".
+     * Returns (remark or null, name), or null when the piece is not of that shape. A single word
+     * on the right is only taken as a name when the left side is a generic remark, so that
+     * something like "BIG_BAZAAR" stays whole.
+     */
+    private fun splitRemarkAndName(token: String): Pair<String?, String>? {
+        if (token.count { it == '_' } != 1 || token.contains('@')) return null
+        val left = token.substringBefore('_').trim()
+        val right = token.substringAfter('_').trim()
+        if (right.count { it.isLetter() } < 2 || right.any { it.isDigit() }) return null
+        val leftIsGeneric = left.isEmpty() || isNoise(left.uppercase()) || GENERIC_NOTE.matches(left.uppercase())
+        if (!right.contains(' ') && !leftIsGeneric) return null
+        val remark = left.takeUnless { it.isEmpty() || isNoise(it.uppercase()) }
+        return remark to WHITESPACE.replace(right, " ")
     }
 
     private fun isRef(digits: String, channel: Channel): Boolean = when (channel) {
