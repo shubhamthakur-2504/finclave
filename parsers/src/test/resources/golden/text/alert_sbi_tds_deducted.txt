@@ -1,3 +1,6 @@
 Dear Customer, TDS of INR 1,596.00 deducted for interest paid on A/C No XXXXX910000. Please submit 15G/H for current financial year, if eligible -SBI
 ---
-expect=null
+amount=1596.00
+direction=DEBIT
+channel=CHARGES
+last4=0000

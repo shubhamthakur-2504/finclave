@@ -22,8 +22,9 @@ object BankAlertParser : TextParser {
         """(?i)\bOTP\b|one[- ]time password|verification code|\bhas requested\b|requested money|collect request|""" +
             """\bis due\b|\bdue on\b|\bdue date\b|will be debited|will be deducted|\bscheduled\b|\bupcoming\b|""" +
             """\bfailed\b|\bdeclined\b|\bunsuccessful\b|could not be|\bnot processed\b|\breminder\b|\bstatement is\b|""" +
-            // Tax withheld on fixed-deposit interest and deposit renewals: no money leaves a spending account.
-            """\bTDS\b|\bS?TDR\b|\brolled over\b""",
+            // Deposit renewals move no money. (TDS is read as a debit: whether it hit a tracked
+            // account or only a fixed deposit is decided by the account it names.)
+            """\bS?TDR\b|\brolled over\b""",
     )
 
     /** Banks end real alerts with "Never share OTP..."; drop that before looking for OTP messages. */
@@ -97,6 +98,8 @@ object BankAlertParser : TextParser {
         val payee = structured?.payeeName ?: findPayee(text, direction)
         val lower = text.lowercase()
         val channel = when {
+            // Tax deducted at source: a deduction by the bank, like a charge.
+            Regex("""(?i)\bTDS\b""").containsMatchIn(text) -> Channel.CHARGES
             Regex("""(?i)\bIMPS\b""").containsMatchIn(text) -> Channel.IMPS
             Regex("""(?i)\bNEFT\b""").containsMatchIn(text) -> Channel.NEFT
             Regex("""(?i)\bRTGS\b""").containsMatchIn(text) -> Channel.RTGS
