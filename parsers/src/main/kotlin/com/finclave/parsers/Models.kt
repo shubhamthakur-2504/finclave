@@ -35,5 +35,7 @@ data class ParsedTransaction(
     val narration: String? = null,
     val note: String? = null,
     val isReversal: Boolean = false,
+    /** True when the source itself says the payee is a merchant (an online "Payment to"); null when it doesn't say. */
+    val payeeIsBusiness: Boolean? = null,
     val warnings: List<ParseWarning> = emptyList(),
 )

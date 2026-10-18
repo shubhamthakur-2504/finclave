@@ -9,6 +9,7 @@ import com.finclave.app.data.Timestamps
 import com.finclave.app.data.Totals
 import com.finclave.app.data.db.AccountType
 import com.finclave.app.data.db.FinClaveDatabase
+import com.finclave.app.data.db.PayeeType
 import com.finclave.app.data.db.SeedData
 import com.finclave.app.data.db.Source
 import com.finclave.app.data.db.TransactionEntity
@@ -221,5 +222,36 @@ class IngestPipelineTest {
         assertTrue(a != b)
         assertEquals(Channel.CASH, repository.getTransaction(a)!!.channel)
         assertNotNull(all().single { it.id == b })
+    }
+    @Test
+    fun phonePeHistoryNamesTheBanksNamelessPaymentsWithoutDuplicating() = runBlocking {
+        val bank = """
+            Account Number: 5300006789,,,,
+            ,Post Date,Transaction Description,Debit,Credit,Balance
+            ,03/10/2026,UPI/RRN 700000000001/Pay_Mr RAHUL VINOD PATIL, 19.00, ," 9,981.00 CR"
+            ,04/10/2026,UPI/RRN 700000000002/MandateExecute_Mr RAHUL VINOD PA," 1,999.00", ," 7,982.00 CR"
+            * Statement Downloaded By RAHUL VINOD PATIL on Fri Oct 16 21:03:31 IST 2026,,,,
+        """.trimIndent()
+        val phonePe = """
+            Date,Time,Transaction Details,Transaction ID,UTR,Transaction Type,Credit/debit instrument,Amount
+            "Oct 03, 2026","06:37 pm","Paid to MYJIO","T1","700000000001","DEBIT","Paid by XXXX6789","19"
+            "Oct 04, 2026","04:18 pm","Payment to Google","OLEX1","700000000002","DEBIT","Paid by XXXX6789","1999"
+            "Oct 05, 2026","09:58 pm","Received from Papa","T3","700000000003","CREDIT","Credited to XXXX6789","1000"
+            This is an automatically generated statement from PhonePe.
+        """.trimIndent()
+
+        importStatement(bank)
+        assertTrue("the bank names nobody", all().all { it.payeeId == null })
+
+        val summary = importStatement(phonePe)
+        assertEquals(1, summary.added)
+        assertEquals(2, summary.namesAdded)
+        val rows = all().sortedBy { it.occurredAt }
+        assertEquals(3, rows.size)
+        val names = rows.map { repository.getPayee(it.payeeId!!)!! }
+        assertEquals(listOf("Myjio", "Google", "Papa"), names.map { it.displayName })
+        assertTrue("PhonePe adds the time of day", rows.all { it.hasTime })
+        assertEquals(PayeeType.BUSINESS, names[1].type)
+        assertEquals(Ingestor.FAMILY_GROUP, names[2].group)
     }
 }

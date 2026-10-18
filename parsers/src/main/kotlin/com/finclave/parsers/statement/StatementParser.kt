@@ -22,6 +22,8 @@ data class StatementResult(
     val balanceChecks: Int,
     val balanceMismatches: Int,
     val closingBalancePaise: Long?,
+    /** Set when the file is a UPI app's history ("PhonePe") rather than a bank statement. */
+    val upiApp: String? = null,
 )
 
 /**
@@ -48,6 +50,8 @@ object StatementParser {
     private const val HEADER_SEARCH_ROWS = 80
 
     fun parse(table: List<List<String>>, fileName: String? = null): StatementResult {
+        // A UPI app's history also has date, details and amount columns; it is told apart by its UTR column.
+        UpiAppStatementParser.tryParse(table)?.let { return it }
         val header = findHeader(table) ?: throw StatementException(
             StatementException.Reason.NO_TRANSACTION_TABLE,
             "Couldn't find a transaction table in this file. It needs columns for date, description and amount.",

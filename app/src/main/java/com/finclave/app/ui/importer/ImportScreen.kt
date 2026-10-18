@@ -211,10 +211,20 @@ private fun PreviewContent(
             if (first != null && last != null) Text("${fullDate(first)} to ${fullDate(last)}", style = MaterialTheme.typography.bodyMedium)
             Text("Money out ${inr(debits)}", style = MaterialTheme.typography.bodyMedium)
             Text("Money in ${inr(credits)}", style = MaterialTheme.typography.bodyMedium, color = CreditGreen)
-            listOfNotNull(result.bankName, result.accountLast4?.let { "account ending $it" }).takeIf { it.isNotEmpty() }?.let {
-                Text(it.joinToString(", ").replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            listOfNotNull(result.upiApp?.let { "$it history" }, result.bankName, result.accountLast4?.let { "account ending $it" })
+                .takeIf { it.isNotEmpty() }?.let {
+                    Text(it.joinToString(", ").replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
         }
+    }
+    result.upiApp?.let { app ->
+        Text(
+            "$app names who each payment went to. Payments already here from your bank statement get those names " +
+                "(matched by UTR); payments not imported yet are added, and your bank statement will fill in the rest later. " +
+                "Save it into the bank account the payments came from.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 
     CheckLine(result.balanceChecks, result.balanceMismatches, result.hasBalanceColumn, result.unreadableRows)
@@ -300,6 +310,7 @@ private fun ChoiceRow(selected: Boolean, onClick: () -> Unit, content: @Composab
 private fun DoneContent(summary: IngestSummary, onDone: () -> Unit, onAnother: () -> Unit) {
     Text("Imported", style = MaterialTheme.typography.titleLarge)
     Text("${summary.added} new transactions added.", style = MaterialTheme.typography.bodyLarge)
+    if (summary.namesAdded > 0) Text("${summary.namesAdded} payments now show who they went to.")
     if (summary.updated > 0) Text("${summary.updated} already-saved transactions were filled in with details from the statement.")
     if (summary.unchanged > 0) {
         Text("${summary.unchanged} were already in FinClave and were left alone.", color = MaterialTheme.colorScheme.onSurfaceVariant)

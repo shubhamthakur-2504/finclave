@@ -35,6 +35,7 @@ object PayeeTypes {
         "TRAVELS", "TOURS", "TRANSPORT", "LOGISTICS", "COURIER", "CARGO",
         "BROADBAND", "CABLE", "DTH", "RECHARGE", "BILL", "BILLS", "ELECTRICITY", "POWER", "GAS", "WATER",
         "MUNICIPAL", "CORPORATION", "NIGAM", "BOARD", "GOVT", "GOVERNMENT", "TRUST", "FOUNDATION", "SOCIETY",
+        "WEB", "ONLINE", "RECHARGES", "PREPAID", "POSTPAID", "RAILWAYS", "RAILWAY", "DAIRY", "SWEET", "TRAVELS", "PETROLEUM",
     )
 
     /** Brands and billers people pay by name. */
@@ -47,7 +48,24 @@ object PayeeTypes {
         "MSEDCL", "MAHAVITARAN", "ADANI", "TORRENT", "BESCOM", "TNEB", "BSES", "TPDDL", "MAHANAGAR", "IGL", "MGL",
         "HPCL", "BPCL", "IOCL", "INDANE", "BHARATGAS", "HP", "SHELL", "NAYARA", "DOMINOS", "MCDONALDS", "KFC",
         "STARBUCKS", "PVR", "INOX", "BOOKMYSHOW", "DECATHLON", "LENSKART", "PHARMEASY", "NETMEDS", "APOLLO", "TATA1MG",
+        "MSRTC", "KSRTC", "GSRTC", "APSRTC", "TSRTC", "UPSRTC", "BEST", "METRO",
     )
+
+    /** What people save family members as in their contacts. Only a name made of these counts. */
+    private val KIN = setOf(
+        "PAPA", "PAPAJI", "DAD", "DADDY", "PITAJI", "MUMMY", "MUMMA", "MUMMI", "MAMMI", "MOMMY", "MOM", "MAA", "MA", "AAI", "AAI",
+        "BHAI", "BHAIYA", "BHAIYYA", "BHAIJAAN", "DADA", "DIDI", "DI", "DIDU", "TAI", "BEHEN", "BEHENA", "BROTHER", "SISTER", "BRO", "SIS",
+        "CHACHA", "CHACHU", "CHACHI", "MAMA", "MAMU", "MAMI", "MAUSI", "MASI", "MAUSA", "BUA", "FUFA", "NANA", "NANI", "DADI",
+        "BHABHI", "VAHINI", "JIJU", "JIJA", "JIJAJI", "TAU", "TAUJI", "TAAI", "AJJI", "AJOBA", "AAJI", "AAJOBA", "WIFE", "HUSBAND",
+        "SON", "BETA", "BETI", "DAUGHTER", "HOME", "GHAR", "FAMILY",
+    )
+    private val KIN_FILLERS = setOf("MY", "JI", "SAHAB", "DEAR", "LOVE")
+
+    /** True for a contact name like "Papa", "Di", "Mummy Ji": a family member, by the user's own label. */
+    fun looksLikeFamily(name: String?): Boolean {
+        val words = name?.let(Names::normalize)?.split(' ')?.filter { it.isNotEmpty() }.orEmpty()
+        return words.any { it in KIN } && words.all { it in KIN || it in KIN_FILLERS }
+    }
 
     fun isLikelyBusiness(name: String?, vpa: String?): Boolean {
         val handle = vpa?.trim()?.lowercase()

@@ -352,3 +352,16 @@ class PayeeTypesTest {
         assertFalse(PayeeTypes.isLikelyBusiness(null, null))
     }
 }
+
+class FamilyNamesTest {
+
+    @Test
+    fun contactNamesForFamilyAreRecognised() {
+        assertTrue(PayeeTypes.looksLikeFamily("Papa"))
+        assertTrue(PayeeTypes.looksLikeFamily("Di"))
+        assertTrue(PayeeTypes.looksLikeFamily("Mummy Ji"))
+        assertFalse(PayeeTypes.looksLikeFamily("Ramesh Bhai"))
+        assertFalse(PayeeTypes.looksLikeFamily("Sumit"))
+        assertFalse(PayeeTypes.looksLikeFamily(null))
+    }
+}

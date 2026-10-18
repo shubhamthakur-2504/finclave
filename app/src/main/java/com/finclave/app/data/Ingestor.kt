@@ -43,7 +43,14 @@ data class Candidate(
     val reviewed: Boolean = false,
 )
 
-data class IngestSummary(val added: Int, val updated: Int, val unchanged: Int, val lastTransactionId: Long?)
+data class IngestSummary(
+    val added: Int,
+    val updated: Int,
+    val unchanged: Int,
+    val lastTransactionId: Long?,
+    /** Already-saved transactions that had no payee and got one from this import. */
+    val namesAdded: Int = 0,
+)
 
 /**
  * The single entry point for storing transactions:
@@ -65,6 +72,7 @@ class Ingestor(private val db: FinClaveDatabase, private val onChange: ChangeLis
         var added = 0
         var updated = 0
         var unchanged = 0
+        var namesAdded = 0
         var lastId: Long? = null
         val now = System.currentTimeMillis()
         val bankChargesId = categories.findByName(SeedData.BANK_CHARGES)?.id
@@ -73,7 +81,11 @@ class Ingestor(private val db: FinClaveDatabase, private val onChange: ChangeLis
 
         for (candidate in candidates) {
             val parsed = candidate.parsed
-            val payee = resolvePayee(parsed.payeeName, parsed.vpa, now)
+            val existing = transactions.findByDedupKey(candidate.dedupKey)
+            // The same payment already has a payee: this source's name for it is another spelling of
+            // that payee, not a new one (PhonePe's "JIO" for the payment already filed under MyJio).
+            val payee = existing?.payeeId?.let { payees.getById(it) }?.also { known -> addAliases(known, parsed.payeeName, parsed.vpa) }
+                ?: resolvePayee(parsed.payeeName, parsed.vpa, now, parsed.payeeIsBusiness == true)
             val ruleText = RuleMatcher.text(parsed.payeeName, payee?.displayName, parsed.vpa, parsed.narration, candidate.notes)
             // Most specific first: what the user chose here, then what they said about this payee,
             // then their text rules, then what the bank's own wording makes certain.
@@ -90,7 +102,6 @@ class Ingestor(private val db: FinClaveDatabase, private val onChange: ChangeLis
                 ?: RuleMatcher.kindFor(rules, ruleText, parsed.direction)
                 ?: defaultKind(parsed)
 
-            val existing = transactions.findByDedupKey(candidate.dedupKey)
             val transactionId: Long
             if (existing == null) {
                 transactionId = transactions.insert(
@@ -129,6 +140,7 @@ class Ingestor(private val db: FinClaveDatabase, private val onChange: ChangeLis
                 }
                 transactions.update(enriched.copy(updatedAt = now))
                 updated++
+                if (existing.payeeId == null && enriched.payeeId != null) namesAdded++
             }
             lastId = transactionId
 
@@ -146,7 +158,7 @@ class Ingestor(private val db: FinClaveDatabase, private val onChange: ChangeLis
                 )
             }
         }
-        IngestSummary(added, updated, unchanged, lastId)
+        IngestSummary(added, updated, unchanged, lastId, namesAdded)
     }.also { if (it.added + it.updated > 0) onChange.onDataChanged() }
 
     /** Keeps text that could not be parsed, so the parser can be improved against it later. */
@@ -185,7 +197,7 @@ class Ingestor(private val db: FinClaveDatabase, private val onChange: ChangeLis
      * Finds the payee a name/UPI ID belongs to, creating one if this is the first sighting.
      * A UPI ID identifies a payee exactly; a name is the fallback when no UPI ID is known.
      */
-    suspend fun resolvePayee(name: String?, vpa: String?, now: Long): PayeeEntity? {
+    suspend fun resolvePayee(name: String?, vpa: String?, now: Long, knownBusiness: Boolean = false): PayeeEntity? {
         val vpaKey = vpa?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
         val nameKey = name?.let(Names::normalize)?.takeIf { it.length >= 2 }
         if (vpaKey == null && nameKey == null) return null
@@ -194,8 +206,10 @@ class Ingestor(private val db: FinClaveDatabase, private val onChange: ChangeLis
             ?: nameKey?.let { payees.findByAlias(AliasType.NAME, it) }
         if (payee == null) {
             val displayName = if (nameKey != null) Names.display(name!!) else Names.fromVpa(vpaKey!!)
-            val type = if (PayeeTypes.isLikelyBusiness(name, vpaKey)) PayeeType.BUSINESS else PayeeType.PERSON
-            val created = PayeeEntity(displayName = displayName, createdAt = now, type = type)
+            val type = if (knownBusiness || PayeeTypes.isLikelyBusiness(name, vpaKey)) PayeeType.BUSINESS else PayeeType.PERSON
+            // A contact saved as "Papa" or "Di" (UPI apps show the user's own contact names) is family.
+            val group = if (PayeeTypes.looksLikeFamily(name)) FAMILY_GROUP else null
+            val created = PayeeEntity(displayName = displayName, createdAt = now, type = type, group = group)
             payee = created.copy(id = payees.insert(created))
         }
         // Remember every spelling and UPI ID this payee has been seen under.
@@ -204,7 +218,14 @@ class Ingestor(private val db: FinClaveDatabase, private val onChange: ChangeLis
         return payee
     }
 
+    private suspend fun addAliases(payee: PayeeEntity, name: String?, vpa: String?) {
+        vpa?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }?.let { payees.insertAlias(PayeeAliasEntity(payeeId = payee.id, type = AliasType.VPA, value = it)) }
+        name?.let(Names::normalize)?.takeIf { it.length >= 2 }?.let { payees.insertAlias(PayeeAliasEntity(payeeId = payee.id, type = AliasType.NAME, value = it)) }
+    }
+
     companion object {
+        const val FAMILY_GROUP = "Family"
+
         /** What a transaction most likely means before the user has said anything about it. */
         fun defaultKind(parsed: ParsedTransaction): TxnKind = when {
             parsed.direction == Direction.CREDIT && parsed.isReversal -> TxnKind.REFUND

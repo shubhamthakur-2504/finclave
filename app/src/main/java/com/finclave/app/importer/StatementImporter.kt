@@ -57,6 +57,7 @@ class StatementImporter(
         }
         val accounts = repository.getAccounts().filter { it.type == AccountType.BANK || it.type == AccountType.CREDIT_CARD }
         val matched = result.accountLast4?.let { last4 -> accounts.firstOrNull { it.last4 == last4 } }
+        // A UPI app's history is money in and out of a bank account, so it is saved there, not in a "PhonePe" account.
         val suggested = listOfNotNull(result.bankName ?: "Bank account", result.accountLast4?.let { "··$it" }).joinToString(" ")
         StatementPreview(fileName, result, accounts, matched?.id, suggested)
     }
