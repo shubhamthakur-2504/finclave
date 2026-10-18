@@ -1,0 +1,9 @@
+A/c XX4321 debited by Rs. 899.00 via UPI with Ref No. 712345678903 Total Bal  Rs. 16243.69 Clr Bal  Rs. 16243.69. -CBoI
+---
+amount=899.00
+direction=DEBIT
+channel=UPI
+payee=
+ref=712345678903
+last4=4321
+balance=16243.69

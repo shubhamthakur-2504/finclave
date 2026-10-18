@@ -1,0 +1,5 @@
+Your last payment attempt of Rs. 249.00 on Jun 09, 2025 09:14:07 AM for Jio number 9000000000 was unsuccessful. Please try again.
+Transaction ID : BR000C6SZ3G5.
+In case any amount has been deducted from your account, then it will be automatically refunded by your bank/card/wallet within 10 days.
+---
+expect=null

@@ -1,0 +1,7 @@
+Dear Customer, Payment of Rs. 1,262.00 credited to your Acc No. XXXXX301234 on 04/08/26-SBI
+---
+amount=1262.00
+direction=CREDIT
+channel=OTHER
+last4=1234
+date=2026-08-04

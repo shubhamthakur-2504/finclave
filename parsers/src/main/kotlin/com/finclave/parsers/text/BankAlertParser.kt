@@ -21,7 +21,9 @@ object BankAlertParser : TextParser {
     private val NOT_A_TRANSACTION = Regex(
         """(?i)\bOTP\b|one[- ]time password|verification code|\bhas requested\b|requested money|collect request|""" +
             """\bis due\b|\bdue on\b|\bdue date\b|will be debited|will be deducted|\bscheduled\b|\bupcoming\b|""" +
-            """\bfailed\b|\bdeclined\b|\bunsuccessful\b|could not be|\bnot processed\b|\breminder\b|\bstatement is\b""",
+            """\bfailed\b|\bdeclined\b|\bunsuccessful\b|could not be|\bnot processed\b|\breminder\b|\bstatement is\b|""" +
+            // Tax withheld on fixed-deposit interest and deposit renewals: no money leaves a spending account.
+            """\bTDS\b|\bS?TDR\b|\brolled over\b""",
     )
 
     /** Banks end real alerts with "Never share OTP..."; drop that before looking for OTP messages. */
@@ -44,8 +46,15 @@ object BankAlertParser : TextParser {
     )
 
     private val ACCOUNT = Regex(
-        """(?i)\b(?:a/c|ac|acct|account|card)\b\.?\s*(?:no\.?|number)?\s*[:\-]?\s*(?:ending\s*(?:with|in)?\s*)?[Xx*.\s]*(\d{3,})""",
+        """(?i)\b(?:a/c|acc|ac|acct|account|card)(?=[\s.:#\-]|[Xx*]+\d)\.?\s*(?:no\.?|number)?\s*[:\-]?\s*""" +
+            """(?:ending\s*(?:with|in)?\s*)?\d{0,4}[Xx*.\s]*(\d{3,})""",
     )
+
+    /** Central Bank writes dates without separators: "on 24082026". */
+    private val COMPACT_DATE = Regex("""(?i)\bon\s+(\d{2})(\d{2})(20\d{2})\b""")
+
+    /** NEFT/RTGS references are letters and digits: "Ref No./XUTR/AXISP00830752246". */
+    private val TRANSFER_REF = Regex("""(?i)\bRef\.?\s*No[.:]*\s*/?(?:[A-Z]{4}/)?([A-Z]{4}[A-Z0-9]{8,20})\b""")
 
     private val REF_LABELLED = Regex(
         """(?i)\b(?:UPI\s*Ref(?:erence)?\.?\s*(?:No\.?|ID|Number)?|Ref(?:erence)?\.?\s*(?:No\.?|ID|Number)?|Refno|UTR|RRN|""" +
@@ -56,9 +65,10 @@ object BankAlertParser : TextParser {
     )
 
     private const val NAME = """([A-Za-z0-9][A-Za-z0-9 .&'*_-]{1,40}?)"""
-    private const val NAME_END = """(?=\s+(?:on|ref|refno|upi|via|at|from|not|for|thru|through|using|avl|bal)\b|\s*[.,;()\n]|\s*$)"""
+    private const val NAME_END =
+        """(?=\s+(?:on|ref|refno|upi|via|at|from|not|for|thru|through|using|avl|bal)\b|\s*[.,;()\n]|\s*-\s*[A-Za-z]{2,8}\s*$|\s*$)"""
     private val TO_NAME = Regex("""(?i)\b(?:trf to|transfer(?:red)? to|paid to|sent to|to)\s+$NAME$NAME_END""")
-    private val FROM_NAME = Regex("""(?i)\b(?:transfer from|received from|from|by)\s+$NAME$NAME_END""")
+    private val FROM_NAME = Regex("""(?i)\b(?:transfer from|received from|from|by)(?:\.\s*|\s+)$NAME$NAME_END""")
     private val AT_MERCHANT = Regex("""(?i)\bat\s+$NAME$NAME_END""")
     private val THEN_CREDITED = Regex("""(?i);\s*([A-Za-z0-9][A-Za-z0-9 .&'_-]{1,40}?)\s+credited""")
     private val NOT_A_NAME = Regex("""(?i)^(a/c|ac|acct|account|your|vpa|card|upi|bank|the|a|an|linked|date|you|us|credit|debit|rs|inr|neft|imps|rtgs|cash|cheque|chq|transfer|atm|pos)\b""")
@@ -83,7 +93,7 @@ object BankAlertParser : TextParser {
 
         val structured = STRUCTURED_NARRATION.find(text)?.value?.let(NarrationParser::parse)
         val vpa = Names.findVpa(text)
-        val refNo = REF_LABELLED.find(text)?.groupValues?.get(1) ?: structured?.refNo
+        val numericRef = REF_LABELLED.find(text)?.groupValues?.get(1) ?: structured?.refNo
         val payee = structured?.payeeName ?: findPayee(text, direction)
         val lower = text.lowercase()
         val channel = when {
@@ -96,8 +106,13 @@ object BankAlertParser : TextParser {
                 (lower.contains("card") && Regex("""(?i)\b(spent|purchase)\b""").containsMatchIn(text)) -> Channel.POS
             else -> Channel.OTHER
         }
+        val refNo = numericRef
+            ?: TRANSFER_REF.find(text)?.groupValues?.get(1)?.uppercase()?.takeIf { channel == Channel.NEFT || channel == Channel.RTGS }
 
-        val found = Dates.find(text, receivedAt.toLocalDate())
+        val compact = COMPACT_DATE.find(text)?.let { m ->
+            runCatching { java.time.LocalDate.of(m.groupValues[3].toInt(), m.groupValues[2].toInt(), m.groupValues[1].toInt()) }.getOrNull()
+        }
+        val found = compact?.let { com.finclave.parsers.ParsedDateTime(it, null) } ?: Dates.find(text, receivedAt.toLocalDate())
         // A time printed in the message wins; otherwise the arrival time is right for a message from today.
         val date = found?.date ?: receivedAt.toLocalDate()
         val time = found?.time ?: receivedAt.toLocalTime().takeIf { date == receivedAt.toLocalDate() }
@@ -109,7 +124,7 @@ object BankAlertParser : TextParser {
             date = date,
             time = time,
             // "withdrawn at SBI ATM" names a machine, not a payee.
-            payeeName = payee.takeUnless { channel == Channel.ATM },
+            payeeName = payee?.let(Names::stripHonorific)?.takeUnless { channel == Channel.ATM },
             vpa = vpa,
             refNo = refNo,
             accountLast4 = ACCOUNT.find(text)?.groupValues?.get(1)?.takeLast(4),

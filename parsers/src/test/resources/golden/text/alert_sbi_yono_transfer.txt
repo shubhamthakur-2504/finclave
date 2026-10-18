@@ -1,0 +1,7 @@
+Your Ac x1234 debited Rs.1,000.00 for transfer to ramesh Ac x4321 dt 29.06.26 Ref 618012840000. If not done by you, call 1800111109. YONO SBI
+---
+amount=1000.00
+direction=DEBIT
+ref=618012840000
+last4=1234
+date=2026-06-29

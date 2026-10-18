@@ -1,0 +1,8 @@
+Your account no. XXXX4321 is successfully debited for Rs.200.00 to VPA 9000000000-2@ybl (UPI Ref no 712345678902) - Central Bank of India
+---
+amount=200.00
+direction=DEBIT
+channel=UPI
+vpa=9000000000-2@ybl
+ref=712345678902
+last4=4321

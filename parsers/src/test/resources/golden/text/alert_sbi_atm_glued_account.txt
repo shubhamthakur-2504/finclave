@@ -1,0 +1,9 @@
+Dear SBI Customer, Rs.10000 withdrawn at HDF ATM P3ENMI42 from A/cX1234 on 07Sep26 Transaction Number 425119020000. Available Balance Rs.804.59. If not withdrawn by you, forward this SMS to 9220000000 / call 1800111109 to block your card. Call 18001234 if cash not received.
+---
+amount=10000.00
+direction=DEBIT
+channel=ATM
+payee=
+last4=1234
+balance=804.59
+date=2026-09-07

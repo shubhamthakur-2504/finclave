@@ -1,0 +1,6 @@
+A/c 5XXXXX4321 credited by Rs. 20,000 Total Bal: Rs.  38,378.69 CR Clr Bal: Rs. 38,378.69 CR-CBoI
+---
+amount=20000.00
+direction=CREDIT
+last4=4321
+balance=38378.69

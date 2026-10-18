@@ -1,0 +1,3 @@
+Dear customer, Your TDR/STDR No XXXXX740000 dated 27/06/25 maturing on 27/06/26 will be rolled over as per your instructions-SBI
+---
+expect=null

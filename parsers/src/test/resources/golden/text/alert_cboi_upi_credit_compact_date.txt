@@ -1,0 +1,9 @@
+A/c XX4321 credited by Rs. 1000.00 on 19092026 via UPI from Mr RAMESH KUMAR SHARMA via Ref No. 712345678901. -CBoI
+---
+amount=1000.00
+direction=CREDIT
+channel=UPI
+payee=RAMESH KUMAR SHARMA
+ref=712345678901
+last4=4321
+date=2026-09-19

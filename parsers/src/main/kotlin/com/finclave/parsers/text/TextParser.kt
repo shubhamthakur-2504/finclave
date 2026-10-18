@@ -17,7 +17,7 @@ interface TextParser {
 object TextParsers {
 
     private val BANK_VERB = Regex("""(?i)\b(debited|credited|spent|withdrawn|sent|received|paid|deposited)\b""")
-    private val BANK_NOUN = Regex("""(?i)\ba/c\b|\bacct\b|\baccount\b|\bcard\b|\bac\b""")
+    private val BANK_NOUN = Regex("""(?i)\ba/c|\bacct\b|\bacc\b|\baccount\b|\bcard\b|\bac\b""")
 
     fun parse(text: String, receivedAt: LocalDateTime): ParsedTransaction? {
         val cleaned = text.replace(' ', ' ').trim()

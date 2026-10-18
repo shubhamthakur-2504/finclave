@@ -1,0 +1,10 @@
+NEFT txn with Ref No:/XUTR/AXISP00841990000 for Rs.10800.00  is credited to A/C No.XX4321 from ACME TEC on 30/09/2026 Total Bal:Rs.20500.69  CR-CBoI
+---
+amount=10800.00
+direction=CREDIT
+channel=NEFT
+payee=ACME TEC
+ref=AXISP00841990000
+last4=4321
+balance=20500.69
+date=2026-09-30

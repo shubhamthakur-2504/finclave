@@ -1,0 +1,3 @@
+Your UPI-Mandate is successfully created towards Google for Rs1999.00. Funds are blocked from A/C No. XXXX4321 - Central Bank of India
+---
+expect=null
