@@ -2,6 +2,7 @@ package com.finclave.app.data.db
 
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.finclave.parsers.PayeeTypes
 
 /**
  * Every schema change ships with a migration: the database on the phone holds real history and
@@ -35,5 +36,26 @@ object Migrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2)
+    /**
+     * Payee type (person or business) and group. Existing payees are sorted with the same guess
+     * new ones get, from their name and UPI IDs; their remembered categories are left as they are.
+     */
+    val MIGRATION_2_3 = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `payees` ADD COLUMN `payee_type` TEXT NOT NULL DEFAULT 'PERSON'")
+            db.execSQL("ALTER TABLE `payees` ADD COLUMN `payee_group` TEXT")
+            val businesses = ArrayList<Long>()
+            db.query(
+                "SELECT p.id, p.display_name, (SELECT a.value FROM payee_aliases a WHERE a.payee_id = p.id AND a.type = 'VPA' LIMIT 1) " +
+                    "FROM payees p",
+            ).use { c ->
+                while (c.moveToNext()) {
+                    if (PayeeTypes.isLikelyBusiness(c.getString(1), if (c.isNull(2)) null else c.getString(2))) businesses += c.getLong(0)
+                }
+            }
+            for (id in businesses) db.execSQL("UPDATE `payees` SET `payee_type` = 'BUSINESS' WHERE `id` = ?", arrayOf<Any>(id))
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
 }

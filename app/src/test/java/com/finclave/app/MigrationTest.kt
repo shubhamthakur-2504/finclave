@@ -58,6 +58,32 @@ class MigrationTest {
         }
     }
 
+    @Test
+    fun version2To3SortsExistingPayeesIntoPeopleAndBusinesses() {
+        helper.createDatabase(DB, 2).apply {
+            execSQL("INSERT INTO categories (id, name, type, icon, sort_order) VALUES (1, 'Recharge', 'BILL', 'r', 1)")
+            execSQL("INSERT INTO payees (id, display_name, default_category_id, created_at) VALUES (1, 'Myjio', 1, 0)")
+            execSQL("INSERT INTO payee_aliases (payee_id, type, value) VALUES (1, 'VPA', 'myjio4.easebuzz@hdfcbank')")
+            execSQL("INSERT INTO payees (id, display_name, created_at) VALUES (2, 'Sumit Ka', 0)")
+            execSQL("INSERT INTO payees (id, display_name, created_at) VALUES (3, 'Uthaan Technologie', 0)")
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(DB, 3, true, *Migrations.ALL)
+
+        db.query("SELECT id, payee_type, payee_group, default_category_id FROM payees ORDER BY id").use { c ->
+            val rows = buildList { while (c.moveToNext()) add(listOf(c.getLong(0), c.getString(1), c.getString(2), if (c.isNull(3)) null else c.getLong(3))) }
+            assertEquals(
+                listOf(
+                    listOf(1L, "BUSINESS", null, 1L),
+                    listOf(2L, "PERSON", null, null),
+                    listOf(3L, "BUSINESS", null, null),
+                ),
+                rows,
+            )
+        }
+    }
+
     private companion object {
         const val DB = "migration-test.db"
     }

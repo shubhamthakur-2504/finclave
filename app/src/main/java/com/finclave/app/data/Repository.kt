@@ -9,6 +9,7 @@ import com.finclave.app.data.db.CategoryType
 import com.finclave.app.data.db.FinClaveDatabase
 import com.finclave.app.data.db.PayeeAliasEntity
 import com.finclave.app.data.db.PayeeEntity
+import com.finclave.app.data.db.PayeeType
 import com.finclave.app.data.db.SeedData
 import com.finclave.app.data.smart.KindRules
 import com.finclave.app.data.db.Source
@@ -19,6 +20,7 @@ import com.finclave.parsers.Channel
 import com.finclave.parsers.DedupKeys
 import com.finclave.parsers.Direction
 import com.finclave.parsers.Names
+import com.finclave.parsers.PayeeTypes
 import com.finclave.parsers.ParsedTransaction
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -93,6 +95,16 @@ class Repository(
         val cleaned = prefix.trim()
         if (cleaned.length < 2) return emptyList()
         return payees.suggest(cleaned.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_"), 6)
+    }
+
+    /**
+     * Whether payments to this payee are always for the same thing: a known payee's type, or a
+     * guess from the name and UPI ID for one not seen before.
+     */
+    suspend fun isBusiness(name: String?, vpa: String?): Boolean {
+        val known = vpa?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }?.let { payees.findByAlias(AliasType.VPA, it) }
+            ?: name?.let(Names::normalize)?.takeIf { it.length >= 2 }?.let { payees.findByAlias(AliasType.NAME, it) }
+        return if (known != null) known.type == PayeeType.BUSINESS else PayeeTypes.isLikelyBusiness(name, vpa)
     }
 
     /** How many other uncategorised transactions "remember for this payee" would also fill in. */

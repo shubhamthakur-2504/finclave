@@ -10,7 +10,7 @@ import com.finclave.parsers.Direction
 import kotlinx.coroutines.flow.Flow
 
 private const val ROW_SELECT = """
-    SELECT t.*, p.display_name AS payee_name, c.name AS category_name, c.icon AS category_icon, a.name AS account_name
+    SELECT t.*, p.display_name AS payee_name, p.payee_type AS payee_type, c.name AS category_name, c.icon AS category_icon, a.name AS account_name
     FROM transactions t
     LEFT JOIN payees p ON p.id = t.payee_id
     LEFT JOIN categories c ON c.id = t.category_id
@@ -109,6 +109,16 @@ interface TransactionDao {
     @Query("UPDATE transactions SET payee_id = :payeeId, updated_at = :now WHERE id = :id")
     suspend fun setPayee(id: Long, payeeId: Long, now: Long)
 
+    @Query("UPDATE transactions SET payee_id = :payeeId, updated_at = :now WHERE id IN (:ids)")
+    suspend fun setPayeeFor(ids: List<Long>, payeeId: Long, now: Long)
+
+    /** Money out that could be part of a repeating payment (not transfers or reversals). */
+    @Query(
+        """SELECT id, amount_paise, payee_id, occurred_at, channel, narration, reviewed FROM transactions
+           WHERE is_deleted = 0 AND direction = 'DEBIT' AND kind NOT IN ('TRANSFER', 'REVERSED') AND occurred_at >= :since""",
+    )
+    suspend fun seriesRows(since: Long): List<SeriesRow>
+
     @Query("$ROW_SELECT AND t.id IN (:ids)")
     suspend fun getRows(ids: List<Long>): List<TxnRow>
 
@@ -194,6 +204,16 @@ interface PayeeDao {
 
     @Query("UPDATE payees SET default_category_id = :categoryId, default_kind = :kind WHERE id = :id")
     suspend fun setDefaults(id: Long, categoryId: Long?, kind: TxnKind?)
+
+    @Query("UPDATE payees SET payee_type = :type WHERE id = :id")
+    suspend fun setType(id: Long, type: PayeeType)
+
+    @Query("UPDATE payees SET payee_group = :group WHERE id = :id")
+    suspend fun setGroup(id: Long, group: String?)
+
+    /** Every group in use, for picking one again. */
+    @Query("SELECT DISTINCT payee_group FROM payees WHERE payee_group IS NOT NULL ORDER BY payee_group COLLATE NOCASE")
+    fun observeGroups(): Flow<List<String>>
 
     @Query(
         """SELECT p.*, COUNT(t.id) AS txn_count,

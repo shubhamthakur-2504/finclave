@@ -8,6 +8,7 @@ import com.finclave.app.data.Repository
 import com.finclave.app.data.Totals
 import com.finclave.app.data.db.AccountType
 import com.finclave.app.data.db.FinClaveDatabase
+import com.finclave.app.data.db.PayeeType
 import com.finclave.app.data.db.RuleEntity
 import com.finclave.app.data.db.Source
 import com.finclave.app.data.db.TransactionEntity
@@ -208,6 +209,69 @@ class SmartLayerTest {
         val left = cards().filterIsInstance<InboxCard.NeedsCategory>()
         assertEquals(listOf("New Shop"), left.map { it.payeeName })
         assertEquals("Misc", db.categoryDao().getById(db.transactionDao().history(0).first { it.amountPaise == 4000L }.categoryId!!)!!.name)
+    }
+
+    @Test
+    fun aPersonsPaymentsAreAskedOnePurposeAtATime() = runBlocking {
+        row(10000, at = now - 3 * day, payee = "RAHUL THAKUR", vpa = "rahul@ybl")
+        row(100000, at = now - 2 * day, payee = "RAHUL THAKUR", vpa = "rahul@ybl")
+        row(10000, at = now - day, payee = "RAHUL THAKUR", vpa = "rahul@ybl")
+        val asked = cards().filterIsInstance<InboxCard.NeedsCategory>()
+        assertEquals("₹100s together, the ₹1,000 on its own", listOf(1, 2), asked.map { it.rows.size }.sorted())
+        assertTrue(asked.all { it.payeeType == PayeeType.PERSON })
+
+        // Groceries this once, without "always": the next payment to him is asked again.
+        inbox.classify(asked.single { it.rows.size == 2 }, category("Groceries"), TxnKind.SPEND, rememberForPayee = false)
+        val next = row(10000, at = now, payee = "RAHUL THAKUR", vpa = "rahul@ybl")
+        assertNull(txn(next).categoryId)
+    }
+
+    @Test
+    fun aBusinessesPaymentsAreOneDecision() = runBlocking {
+        row(29900, at = now - 40 * day, payee = "MYJIO", vpa = "myjio4.easebuzz@hdfcbank")
+        row(39900, at = now - 10 * day, payee = "MYJIO", vpa = "myjio4.easebuzz@hdfcbank")
+        val card = cards().filterIsInstance<InboxCard.NeedsCategory>().single()
+        assertEquals(PayeeType.BUSINESS, card.payeeType)
+        assertEquals(2, card.rows.size)
+    }
+
+    @Test
+    fun aNamelessRepeatOfAKnownPaymentGetsItsName() = runBlocking {
+        val narration = { rrn: String -> "UPI/RRN $rrn/Pay_Mr SHUBHAM KAILASH THAKUR" }
+        val september = row(29900, at = now - 30 * day, narration = narration("783853227856"))
+        // The October one was shared from PhonePe, so it has a name.
+        row(29900, at = now - 3 * day, payee = "MYJIO", vpa = "myjio4.easebuzz@hdfcbank", narration = narration("792661989289"))
+
+        val card = cards().filterIsInstance<InboxCard.SeriesPayee>().single()
+        assertEquals("Myjio", card.payee.displayName)
+        assertEquals(listOf(september), card.transactionIds)
+        inbox.confirmSeriesPayee(card)
+        assertEquals(card.payee.id, txn(september).payeeId)
+        assertTrue(cards().none { it is InboxCard.SeriesPayee })
+    }
+
+    @Test
+    fun aRepeatNobodyNamedCanBeNamedOnce() = runBlocking {
+        val narration = "UPI/RRN 1/MandateExecute_Mr SHUBHAM KAI"
+        val a = row(199900, at = now - 62 * day, narration = narration)
+        val b = row(199900, at = now - 31 * day, narration = narration)
+        val c = row(199900, at = now - day, narration = narration)
+        val card = cards().filterIsInstance<InboxCard.NameSeries>().single()
+        assertEquals(setOf(a, b, c), card.transactionIds.toSet())
+
+        inbox.nameSeries(card, "Netflix")
+        val payee = txn(a).payeeId!!
+        assertEquals(listOf(payee, payee), listOf(txn(b).payeeId, txn(c).payeeId))
+        assertEquals("Netflix", repository.getPayee(payee)!!.displayName)
+    }
+
+    @Test
+    fun roundAmountsAtNoSteadyRhythmAreNotLumpedTogether() = runBlocking {
+        val narration = "UPI/RRN 1/Payment from PhonePe_Mr SHUBH"
+        row(100000, at = now - 28 * day, narration = narration)
+        row(100000, at = now - 16 * day, narration = narration)
+        row(100000, at = now - 10 * day, narration = narration)
+        assertTrue(cards().none { it is InboxCard.NameSeries || it is InboxCard.SeriesPayee })
     }
 
     @Test

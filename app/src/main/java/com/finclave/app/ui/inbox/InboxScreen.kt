@@ -34,12 +34,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,12 +65,15 @@ import com.finclave.app.FinClaveApp
 import com.finclave.app.data.Repository
 import com.finclave.app.data.Timestamps
 import com.finclave.app.data.db.CategoryEntity
+import com.finclave.app.data.db.PayeeEntity
+import com.finclave.app.data.db.PayeeType
 import com.finclave.app.data.db.SeedData
 import com.finclave.app.data.db.TxnKind
 import com.finclave.app.data.db.TxnRow
 import com.finclave.app.data.smart.Inbox
 import com.finclave.app.data.smart.InboxCard
 import com.finclave.app.data.smart.InboxRepository
+import com.finclave.app.data.smart.Series
 import com.finclave.app.ui.common.CategoryPickerSheet
 import com.finclave.app.ui.common.categoriesFor
 import com.finclave.app.ui.common.clock
@@ -81,9 +86,10 @@ import com.finclave.parsers.Direction
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-class InboxViewModel(private val inbox: InboxRepository, repository: Repository) : ViewModel() {
+class InboxViewModel(private val inbox: InboxRepository, private val repository: Repository) : ViewModel() {
 
     val state: StateFlow<Inbox?> = inbox.observe().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val categories = repository.observeCategories().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -91,6 +97,9 @@ class InboxViewModel(private val inbox: InboxRepository, repository: Repository)
     fun confirmTransfer(card: InboxCard.Transfer) = launch { inbox.confirmTransfer(card) }
     fun cardBill(card: InboxCard.CardBill) = launch { inbox.markCardBillAsTransfer(card) }
     fun confirmPayee(card: InboxCard.PayeeGuess) = launch { inbox.confirmPayee(card) }
+    fun confirmSeriesPayee(card: InboxCard.SeriesPayee) = launch { inbox.confirmSeriesPayee(card) }
+    fun nameSeries(card: InboxCard.NameSeries, name: String) = launch { inbox.nameSeries(card, name) }
+    suspend fun suggestPayees(prefix: String): List<PayeeEntity> = repository.suggestPayees(prefix)
     fun dismiss(card: InboxCard) = launch { inbox.dismiss(card) }
     fun skip(card: InboxCard) = launch { inbox.skip(card) }
     fun classify(card: InboxCard.NeedsCategory, categoryId: Long?, kind: TxnKind, remember: Boolean) =
@@ -171,6 +180,8 @@ fun InboxScreen(onBack: () -> Unit, onOpen: (Long) -> Unit, viewModel: InboxView
                         is InboxCard.Transfer -> TransferCard(card, viewModel, onOpen, modifier)
                         is InboxCard.CardBill -> CardBillCard(card, viewModel, onOpen, modifier)
                         is InboxCard.PayeeGuess -> PayeeGuessCard(card, viewModel, onOpen, modifier)
+                        is InboxCard.SeriesPayee -> SeriesPayeeCard(card, viewModel, onOpen, modifier)
+                        is InboxCard.NameSeries -> NameSeriesCard(card, viewModel, onOpen, modifier)
                         is InboxCard.NeedsCategory -> NeedsCategoryCard(card, categories, viewModel, onOpen, onMore = { moreFor = card }, modifier)
                     }
                 }
@@ -189,6 +200,7 @@ fun InboxScreen(onBack: () -> Unit, onOpen: (Long) -> Unit, viewModel: InboxView
                 moreFor = null
             },
             onDismiss = { moreFor = null },
+            rememberByDefault = card.payeeType == PayeeType.BUSINESS,
         )
     }
 
@@ -334,6 +346,61 @@ private fun PayeeGuessCard(card: InboxCard.PayeeGuess, viewModel: InboxViewModel
     }
 }
 
+private fun datesOf(series: Series): String =
+    series.dates.joinToString(", ") { dayHeader(Timestamps.dateOf(it)) }
+
+@Composable
+private fun SeriesPayeeCard(card: InboxCard.SeriesPayee, viewModel: InboxViewModel, onOpen: (Long) -> Unit, modifier: Modifier) {
+    val name = card.payee.displayName
+    InboxCardShell(modifier) {
+        Question("Also $name?")
+        Text(
+            "${inr(card.series.amountPaise)} went out ${rhythm(card.series.gapDays)} with the same bank wording " +
+                "(${datesOf(card.series)}), and one of them was $name.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        card.rows.forEach { RowLine(it, onOpen) }
+        YesNo("Yes, $name", "No", onYes = { viewModel.confirmSeriesPayee(card) }, onNo = { viewModel.dismiss(card) })
+    }
+}
+
+@Composable
+private fun NameSeriesCard(card: InboxCard.NameSeries, viewModel: InboxViewModel, onOpen: (Long) -> Unit, modifier: Modifier) {
+    var name by rememberSaveable(card.key) { mutableStateOf("") }
+    var suggestions by remember(card.key) { mutableStateOf<List<PayeeEntity>>(emptyList()) }
+    LaunchedEffect(name) {
+        delay(150)
+        suggestions = viewModel.suggestPayees(name).filterNot { it.displayName.equals(name.trim(), ignoreCase = true) }
+    }
+    InboxCardShell(modifier) {
+        Question("Who do you pay ${inr(card.series.amountPaise)} ${rhythm(card.series.gapDays)}?")
+        Text(
+            "Same amount and same bank wording on ${datesOf(card.series)}. Your bank doesn't say who it went to; " +
+                "name it once and every one of them gets the name.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        card.rows.forEach { RowLine(it, onOpen) }
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            placeholder = { Text("e.g. Jio recharge, Netflix, Rent") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (suggestions.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                suggestions.forEach { payee -> AssistChip(onClick = { name = payee.displayName }, label = { Text(payee.displayName) }) }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { viewModel.nameSeries(card, name) }, enabled = name.isNotBlank()) { Text("Name them") }
+            OutlinedButton(onClick = { viewModel.dismiss(card) }) { Text("Not the same") }
+        }
+    }
+}
+
 fun rhythm(gapDays: Double): String = when {
     gapDays < 1.5 -> "every day"
     gapDays < 4.5 -> "every ${Math.round(gapDays)} days"
@@ -351,7 +418,8 @@ private fun NeedsCategoryCard(
     onMore: () -> Unit,
     modifier: Modifier,
 ) {
-    var remember by rememberSaveable(card.key) { mutableStateOf(true) }
+    val business = card.payeeType == PayeeType.BUSINESS
+    var remember by rememberSaveable(card.key) { mutableStateOf(business) }
     val rememberFor = remember && card.payeeId != null
     val credit = card.direction == Direction.CREDIT
     InboxCardShell(modifier) {
@@ -368,6 +436,14 @@ private fun NeedsCategoryCard(
         } else {
             Question(if (credit) "What was this money in?" else "What was this for?")
             RowLine(card.rows.first(), onOpen)
+        }
+        if (card.payeeId != null && !business) {
+            Text(
+                "$name is a person, so this answer is for ${if (card.rows.size > 1) "these payments" else "this payment"} only. " +
+                    "Tick \"Always\" if every payment to them is the same thing.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
 
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

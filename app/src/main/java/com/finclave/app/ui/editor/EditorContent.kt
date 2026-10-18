@@ -175,7 +175,7 @@ fun EditorContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(checked = form.rememberCategory, onCheckedChange = { on -> editor.update { it.copy(rememberCategory = on) } })
+                Switch(checked = form.rememberCategory, onCheckedChange = { on -> editor.update { it.copy(rememberCategory = on, rememberTouched = true) } })
             }
         }
 

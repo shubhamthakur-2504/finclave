@@ -3,7 +3,9 @@ package com.finclave.app.data.smart
 import com.finclave.app.data.Timestamps
 import com.finclave.app.data.db.HistoryRow
 import com.finclave.app.data.db.RuleEntity
+import com.finclave.app.data.db.SeriesRow
 import com.finclave.app.data.db.TxnKind
+import com.finclave.parsers.Channel
 import com.finclave.parsers.Direction
 import kotlin.math.abs
 import kotlin.math.max
@@ -59,6 +61,20 @@ data class Recurrence(
     val typicalAmountPaise: Long,
     val typicalGapDays: Double,
     val lastAt: Long,
+)
+
+/** One repeating payment found by [Suggestions.series], oldest first. */
+data class Series(
+    /** Stable for the same amount and wording, so a "no" can be remembered. */
+    val key: String,
+    val amountPaise: Long,
+    val rowIds: List<Long>,
+    /** The payments in it with no payee yet. */
+    val namelessIds: List<Long>,
+    /** The payees already known for some of its payments. */
+    val payeeIds: Set<Long>,
+    val gapDays: Double,
+    val dates: List<Long>,
 )
 
 /**
@@ -129,6 +145,48 @@ object Suggestions {
         recurrences.filter {
             closeAmount(it.typicalAmountPaise, amountPaise) && occurredAt - it.lastAt >= it.typicalGapDays * DAY * 0.5
         }.singleOrNull()
+
+    /**
+     * Payments that repeat: the exact same amount, worded the same way by the bank, at a steady
+     * rhythm. Some banks (Central Bank of India) never name who was paid, so this is the only way
+     * to see that the ₹299 on the 16th and the ₹299 on the 13th are the same phone recharge.
+     *
+     * Deliberately strict, because round amounts (₹100, ₹1,000) go to many different people:
+     * two payments must be a month apart, and three or more must keep to one rhythm (a skipped
+     * period is allowed).
+     */
+    fun series(rows: List<SeriesRow>): List<Series> =
+        rows.groupBy { it.amountPaise to shapeOf(it.narration, it.channel) }
+            .mapNotNull { (key, group) -> seriesOf(key.first, key.second, group) }
+
+    /** The bank's wording with everything that changes per payment (numbers, punctuation) taken out. */
+    fun shapeOf(narration: String?, channel: Channel): String =
+        narration?.uppercase()?.replace(Regex("""[^A-Z]+"""), " ")?.trim()?.ifEmpty { null } ?: channel.name
+
+    private fun seriesOf(amountPaise: Long, shape: String, rows: List<SeriesRow>): Series? {
+        if (rows.size < 2) return null
+        val sorted = rows.sortedBy { it.occurredAt }
+        val gaps = sorted.zipWithNext { a, b -> (b.occurredAt - a.occurredAt) / DAY }
+        val gap = if (gaps.size == 1) {
+            gaps.single().takeIf { it in 26.0..35.0 } ?: return null
+        } else {
+            val typical = median(gaps)
+            if (typical < 6.0 || typical > 45.0) return null
+            fun near(g: Double, target: Double) = abs(g - target) <= target * 0.2
+            val fits = gaps.all { near(it, typical) || near(it, typical * 2) }
+            if (!fits || gaps.count { near(it, typical) } < 2) return null
+            typical
+        }
+        return Series(
+            key = "$amountPaise:${Integer.toHexString(shape.hashCode())}",
+            amountPaise = amountPaise,
+            rowIds = sorted.map { it.id },
+            namelessIds = sorted.filter { it.payeeId == null }.map { it.id },
+            payeeIds = sorted.mapNotNull { it.payeeId }.toSet(),
+            gapDays = gap,
+            dates = sorted.map { it.occurredAt },
+        )
+    }
 
     private val CARD_BILL = Regex(
         """(?i)credit ?card|\bcc ?(bill|payment|pmt)\b|card ?bill|cred\.club|\bcred\b(?!it)|\bcard\s*(dues|outstanding)\b""",

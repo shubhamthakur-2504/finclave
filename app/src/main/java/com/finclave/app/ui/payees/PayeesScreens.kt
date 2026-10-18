@@ -1,8 +1,12 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 
 package com.finclave.app.ui.payees
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -22,6 +26,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -58,6 +63,7 @@ import com.finclave.app.data.Timestamps
 import com.finclave.app.data.db.AliasType
 import com.finclave.app.data.db.CategoryEntity
 import com.finclave.app.data.db.PayeeSummary
+import com.finclave.app.data.db.PayeeType
 import com.finclave.app.data.db.TxnKind
 import com.finclave.app.data.smart.Recurrence
 import com.finclave.app.data.smart.RulesRepository
@@ -73,6 +79,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+private const val FILTER_ALL = "All"
+private const val FILTER_PEOPLE = "People"
+private const val FILTER_BUSINESSES = "Businesses"
+private val DEFAULT_GROUPS = listOf("Family", "Friends", "Work")
+
 /** What a payee's payments can be set to mean, in their money-out form (see KindRules). */
 val PAYEE_KINDS: List<TxnKind?> = listOf(null, TxnKind.LOAN_GIVEN, TxnKind.GIFT, TxnKind.TRANSFER, TxnKind.INVESTMENT)
 
@@ -85,6 +96,7 @@ fun payeeKindLabel(kind: TxnKind?): String = when (kind) {
 
 class PayeesViewModel(private val rules: RulesRepository) : ViewModel() {
     val payees = rules.observePayees().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val groups = rules.observeGroups().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     var recurrences by mutableStateOf<Map<Long, Recurrence>>(emptyMap())
         private set
 
@@ -102,7 +114,9 @@ class PayeesViewModel(private val rules: RulesRepository) : ViewModel() {
 @Composable
 fun PayeesScreen(onBack: () -> Unit, onOpen: (Long) -> Unit, viewModel: PayeesViewModel = viewModel(factory = PayeesViewModel.Factory)) {
     val payees by viewModel.payees.collectAsStateWithLifecycle()
+    val groups by viewModel.groups.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf(FILTER_ALL) }
 
     Scaffold(
         topBar = {
@@ -120,7 +134,36 @@ fun PayeesScreen(onBack: () -> Unit, onOpen: (Long) -> Unit, viewModel: PayeesVi
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
-            val shown = payees.orEmpty().filter { query.isBlank() || it.payee.displayName.contains(query.trim(), ignoreCase = true) }
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                (listOf(FILTER_ALL, FILTER_PEOPLE, FILTER_BUSINESSES) + groups).forEach { option ->
+                    FilterChip(selected = filter == option, onClick = { filter = option }, label = { Text(option) })
+                }
+            }
+            val shown = payees.orEmpty()
+                .filter { query.isBlank() || it.payee.displayName.contains(query.trim(), ignoreCase = true) }
+                .filter {
+                    when (filter) {
+                        FILTER_ALL -> true
+                        FILTER_PEOPLE -> it.payee.type == PayeeType.PERSON
+                        FILTER_BUSINESSES -> it.payee.type == PayeeType.BUSINESS
+                        else -> it.payee.group == filter
+                    }
+                }
+            if (filter != FILTER_ALL && shown.isNotEmpty()) {
+                // Who the money went to, whatever it was for: "₹8,400 out" for Family.
+                Text(
+                    listOfNotNull(
+                        "${shown.size} payees",
+                        shown.sumOf { it.spentPaise }.takeIf { it > 0 }?.let { "${inr(it)} out" },
+                        shown.sumOf { it.receivedPaise }.takeIf { it > 0 }?.let { "${inr(it)} in" },
+                    ).joinToString(" · "),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
             LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
                 items(shown, key = { it.payee.id }) { summary ->
                     PayeeRow(summary, viewModel.recurrences[summary.payee.id]) { onOpen(summary.payee.id) }
@@ -141,6 +184,7 @@ private fun PayeeRow(summary: PayeeSummary, recurrence: Recurrence?, onClick: ()
         Column(Modifier.weight(1f)) {
             Text(summary.payee.displayName, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val facts = listOfNotNull(
+                summary.payee.group,
                 "${summary.txnCount} payments",
                 summary.spentPaise.takeIf { it > 0 }?.let { "${inr(it)} out" },
                 summary.receivedPaise.takeIf { it > 0 }?.let { "${inr(it)} in" },
@@ -172,6 +216,7 @@ class PayeeDetailViewModel(
     val transactions = rules.observePayeeTransactions(payeeId).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val categories = repository.observeCategories().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val allPayees = rules.observePayees().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val groups = rules.observeGroups().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     var recurrence by mutableStateOf<Recurrence?>(null)
         private set
 
@@ -180,6 +225,8 @@ class PayeeDetailViewModel(
     }
 
     fun rename(name: String) = viewModelScope.launch { rules.renamePayee(payeeId, name) }
+    fun setType(type: PayeeType) = viewModelScope.launch { rules.setPayeeType(payeeId, type) }
+    fun setGroup(group: String?) = viewModelScope.launch { rules.setPayeeGroup(payeeId, group) }
 
     fun saveDefaults(categoryId: Long?, kind: TxnKind?, applyToUnreviewed: Boolean) =
         viewModelScope.launch { rules.setPayeeDefaults(payeeId, categoryId, kind, applyToUnreviewed) }
@@ -212,6 +259,7 @@ fun PayeeDetailScreen(
     val aliases by viewModel.aliases.collectAsStateWithLifecycle()
     val transactions by viewModel.transactions.collectAsStateWithLifecycle()
     val categories by viewModel.categories.collectAsStateWithLifecycle()
+    val groups by viewModel.groups.collectAsStateWithLifecycle()
     var merging by remember { mutableStateOf(false) }
     val current = payee
 
@@ -227,6 +275,7 @@ fun PayeeDetailScreen(
         if (current == null) return@Scaffold
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item(key = "name") { NameEditor(current.displayName, viewModel::rename) }
+            item(key = "who") { WhoEditor(current.displayName, current.type, current.group, groups, viewModel::setType, viewModel::setGroup) }
             item(key = "defaults") {
                 DefaultsEditor(
                     name = current.displayName,
@@ -296,6 +345,61 @@ private fun NameEditor(name: String, onRename: (String) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.weight(1f))
         if (text.trim() != name && text.isNotBlank()) TextButton(onClick = { onRename(text) }) { Text("Rename") }
+    }
+}
+
+/** Person or business, and which group they belong to. */
+@Composable
+private fun WhoEditor(
+    name: String,
+    type: PayeeType,
+    group: String?,
+    knownGroups: List<String>,
+    onType: (PayeeType) -> Unit,
+    onGroup: (String?) -> Unit,
+) {
+    var custom by rememberSaveable(group) { mutableStateOf("") }
+    val options = (DEFAULT_GROUPS + knownGroups + listOfNotNull(group)).distinctBy { it.lowercase() }
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("$name is a", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = type == PayeeType.PERSON, onClick = { onType(PayeeType.PERSON) }, label = { Text("Person") })
+                FilterChip(selected = type == PayeeType.BUSINESS, onClick = { onType(PayeeType.BUSINESS) }, label = { Text("Business") })
+            }
+            Text(
+                if (type == PayeeType.PERSON) {
+                    "A person can be paid for anything, so you're asked what each payment was for."
+                } else {
+                    "A business is paid for the same thing every time, so its category is remembered."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text("Group", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = group == null, onClick = { onGroup(null) }, label = { Text("None") })
+                options.forEach { option ->
+                    FilterChip(selected = group.equals(option, ignoreCase = true), onClick = { onGroup(option) }, label = { Text(option) })
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = custom,
+                    onValueChange = { custom = it },
+                    placeholder = { Text("New group") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                if (custom.isNotBlank()) TextButton(onClick = { onGroup(custom) }) { Text("Add") }
+            }
+            Text(
+                "The group says who they are; the category still says what a payment was for. Groceries bought through " +
+                    "a brother count as Groceries, and also show under Family on the Payees screen.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

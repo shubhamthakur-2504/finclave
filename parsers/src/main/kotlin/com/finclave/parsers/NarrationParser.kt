@@ -29,6 +29,9 @@ object NarrationParser {
     private val MASKED_ACCOUNT = Regex("""^[\dXx*]*[Xx*]{2,}[\dXx*]*$""")
     private val TRANSFER_REF = Regex("""^[A-Z]{1,8}\d{6,}[A-Z0-9]*$""")
     /** A label in front of a reference number: "RRN 412345678901", "UTR:4123...". */
+    private val MANDATE = Regex("""MANDATE""")
+    const val AUTOPAY_NOTE = "UPI AutoPay"
+
     private val REF_LABEL = Regex("""^(?:RRN|UTR|REF(?:ERENCE)?(?: ?NO)?|TXN(?: ?ID)?)[\s.:#-]*(?=\d)""", RegexOption.IGNORE_CASE)
 
     private val NOISE_WORDS = setOf(
@@ -147,6 +150,8 @@ object NarrationParser {
         // ("HDFC BANK CREDIT CARD"). Only a bare bank code can never be the payee.
         val payee = meaningful.firstOrNull { !isBankCode(it.uppercase()) } ?: meaningful.firstOrNull()
         val note = meaningful.dropWhile { it !== payee }.drop(1).firstOrNull { !isBank(it.uppercase()) }
+            // A UPI mandate being executed is an AutoPay debit (subscriptions, EMIs); say so plainly.
+            ?.let { if (MANDATE.containsMatchIn(it.uppercase())) AUTOPAY_NOTE else it }
 
         return Info(
             channel = channel,

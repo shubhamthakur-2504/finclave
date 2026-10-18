@@ -6,6 +6,7 @@ import com.finclave.app.data.db.FinClaveDatabase
 import com.finclave.app.data.db.ParseStatus
 import com.finclave.app.data.db.PayeeAliasEntity
 import com.finclave.app.data.db.PayeeEntity
+import com.finclave.app.data.db.PayeeType
 import com.finclave.app.data.db.RawEventEntity
 import com.finclave.app.data.db.SeedData
 import com.finclave.app.data.db.Source
@@ -17,6 +18,7 @@ import com.finclave.parsers.Channel
 import com.finclave.parsers.Direction
 import com.finclave.parsers.Names
 import com.finclave.parsers.PARSER_VERSION
+import com.finclave.parsers.PayeeTypes
 import com.finclave.parsers.ParsedTransaction
 
 /**
@@ -192,8 +194,9 @@ class Ingestor(private val db: FinClaveDatabase, private val onChange: ChangeLis
             ?: nameKey?.let { payees.findByAlias(AliasType.NAME, it) }
         if (payee == null) {
             val displayName = if (nameKey != null) Names.display(name!!) else Names.fromVpa(vpaKey!!)
-            val id = payees.insert(PayeeEntity(displayName = displayName, createdAt = now))
-            payee = PayeeEntity(id = id, displayName = displayName, createdAt = now)
+            val type = if (PayeeTypes.isLikelyBusiness(name, vpaKey)) PayeeType.BUSINESS else PayeeType.PERSON
+            val created = PayeeEntity(displayName = displayName, createdAt = now, type = type)
+            payee = created.copy(id = payees.insert(created))
         }
         // Remember every spelling and UPI ID this payee has been seen under.
         vpaKey?.let { payees.insertAlias(PayeeAliasEntity(payeeId = payee.id, type = AliasType.VPA, value = it)) }

@@ -100,7 +100,7 @@ fun TxnRow.title(): String =
             // A transfer whose bank text names nobody is only codes (UPI/RRN 4123.../...); the
             // full narration is still shown in the details.
             Channel.UPI, Channel.IMPS, Channel.NEFT, Channel.RTGS ->
-                txn.channel.label + if (txn.direction == Direction.CREDIT) " received" else " payment"
+                txn.notes ?: (txn.channel.label + if (txn.direction == Direction.CREDIT) " received" else " payment")
             else -> txn.narration ?: txn.channel.label
         }
 

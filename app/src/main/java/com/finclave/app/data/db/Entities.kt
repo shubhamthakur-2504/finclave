@@ -23,6 +23,12 @@ enum class Source { STATEMENT, SHARE, MANUAL, NOTIFICATION }
 
 enum class AliasType { VPA, NAME }
 
+/**
+ * A business is paid for the same thing every time, so its category can be remembered. A person
+ * can be paid for anything (groceries today, a loan tomorrow), so by default each payment is asked.
+ */
+enum class PayeeType { PERSON, BUSINESS }
+
 enum class ParseStatus { PARSED, FAILED }
 
 @Entity(tableName = "accounts")
@@ -71,6 +77,12 @@ data class PayeeEntity(
      * [com.finclave.app.data.KindRules.forDirection].
      */
     @ColumnInfo(name = "default_kind") val defaultKind: TxnKind? = null,
+    @ColumnInfo(name = "payee_type") val type: PayeeType = PayeeType.PERSON,
+    /**
+     * Who they are to the user ("Family", "Friends", "Work"), kept apart from the category, which
+     * says what a payment was for: groceries bought through a brother are still groceries.
+     */
+    @ColumnInfo(name = "payee_group") val group: String? = null,
 )
 
 /** One real payee is seen under several UPI IDs and spellings; each is an alias pointing at it. */
@@ -205,6 +217,17 @@ data class HistoryRow(
     @ColumnInfo(name = "occurred_at") val occurredAt: Long,
 )
 
+/** A money-out row as the repeat-payment finder sees it. */
+data class SeriesRow(
+    val id: Long,
+    @ColumnInfo(name = "amount_paise") val amountPaise: Long,
+    @ColumnInfo(name = "payee_id") val payeeId: Long?,
+    @ColumnInfo(name = "occurred_at") val occurredAt: Long,
+    val channel: com.finclave.parsers.Channel,
+    val narration: String?,
+    val reviewed: Boolean,
+)
+
 data class TransferCandidate(
     @ColumnInfo(name = "debit_id") val debitId: Long,
     @ColumnInfo(name = "credit_id") val creditId: Long,
@@ -228,4 +251,5 @@ data class TxnRow(
     @ColumnInfo(name = "category_name") val categoryName: String?,
     @ColumnInfo(name = "category_icon") val categoryIcon: String?,
     @ColumnInfo(name = "account_name") val accountName: String?,
+    @ColumnInfo(name = "payee_type") val payeeType: PayeeType? = null,
 )

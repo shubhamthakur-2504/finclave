@@ -144,8 +144,10 @@ fun CategoryPickerSheet(
     selectedId: Long?,
     onPick: (categoryId: Long?, rememberForPayee: Boolean) -> Unit,
     onDismiss: () -> Unit,
+    /** On for a business (always the same thing), off for a person (could be anything). */
+    rememberByDefault: Boolean = true,
 ) {
-    var forPayee by rememberSaveable { mutableStateOf(true) }
+    var forPayee by rememberSaveable { mutableStateOf(rememberByDefault) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             Modifier

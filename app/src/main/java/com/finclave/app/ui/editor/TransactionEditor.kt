@@ -5,6 +5,7 @@ import com.finclave.app.data.Repository
 import com.finclave.app.data.Timestamps
 import com.finclave.app.data.db.AccountType
 import com.finclave.app.data.db.PayeeEntity
+import com.finclave.app.data.db.PayeeType
 import com.finclave.app.data.db.Source
 import com.finclave.app.data.db.TransactionEntity
 import com.finclave.app.data.db.TxnKind
@@ -41,7 +42,9 @@ data class EditorForm(
     /** Null when only the day is known (most statement rows). */
     val time: LocalTime? = null,
     val notes: String = "",
-    val rememberCategory: Boolean = true,
+    /** "Always do this for <payee>": on for businesses, off for people, until the user flips it. */
+    val rememberCategory: Boolean = false,
+    val rememberTouched: Boolean = false,
     /** Read-only facts from the source, shown under the form: label to value. */
     val details: List<Pair<String, String>> = emptyList(),
     val rawText: String? = null,
@@ -98,6 +101,8 @@ class TransactionEditor(private val repository: Repository, private val scope: C
             details = detailsOf(txn.source, txn.channel.label, txn.refNo, txn.vpa ?: fillFrom?.vpa, txn.narration, txn.balanceAfterPaise),
             banners = banners,
             editsExistingPayee = payee != null,
+            rememberCategory = payee?.type?.let { it == PayeeType.BUSINESS }
+                ?: repository.isBusiness(txn.rawPayeeName ?: fillFrom?.payeeName, txn.vpa ?: fillFrom?.vpa),
         )
         return true
     }
@@ -127,6 +132,7 @@ class TransactionEditor(private val repository: Repository, private val scope: C
             notes = parsed.note.orEmpty(),
             details = detailsOf(Source.SHARE, parsed.channel.label, parsed.refNo, parsed.vpa, null, parsed.balanceAfterPaise),
             rawText = rawText,
+            rememberCategory = repository.isBusiness(parsed.payeeName, parsed.vpa),
             banners = parsed.warnings.map {
                 when (it) {
                     ParseWarning.AMOUNT_UNCERTAIN -> Banner.AMOUNT_UNCERTAIN
@@ -165,6 +171,10 @@ class TransactionEditor(private val repository: Repository, private val scope: C
             delay(150)
             val matches = repository.suggestPayees(name)
             _suggestions.value = matches.filterNot { it.displayName.equals(name.trim(), ignoreCase = true) }
+            if (_form.value?.rememberTouched == false) {
+                val business = repository.isBusiness(name, parsedContext?.vpa ?: original?.vpa)
+                update { if (it.rememberTouched) it else it.copy(rememberCategory = business) }
+            }
         }
     }
 
@@ -173,7 +183,11 @@ class TransactionEditor(private val repository: Repository, private val scope: C
         _suggestions.value = emptyList()
         update { form ->
             // Picking a known payee also brings their usual category along.
-            form.copy(payeeName = payee.displayName, categoryId = form.categoryId ?: payee.defaultCategoryId)
+            form.copy(
+                payeeName = payee.displayName,
+                categoryId = form.categoryId ?: payee.defaultCategoryId,
+                rememberCategory = if (form.rememberTouched) form.rememberCategory else payee.type == PayeeType.BUSINESS,
+            )
         }
     }
 

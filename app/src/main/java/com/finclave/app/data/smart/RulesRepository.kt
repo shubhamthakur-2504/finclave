@@ -7,6 +7,7 @@ import com.finclave.app.data.db.FinClaveDatabase
 import com.finclave.app.data.db.PayeeAliasEntity
 import com.finclave.app.data.db.PayeeEntity
 import com.finclave.app.data.db.PayeeSummary
+import com.finclave.app.data.db.PayeeType
 import com.finclave.app.data.db.RuleEntity
 import com.finclave.app.data.db.TxnKind
 import com.finclave.app.data.db.TxnRow
@@ -31,6 +32,18 @@ class RulesRepository(private val db: FinClaveDatabase, private val onChange: Ch
     fun observePayee(id: Long): Flow<PayeeEntity?> = payees.observeById(id)
     fun observeAliases(payeeId: Long): Flow<List<PayeeAliasEntity>> = payees.observeAliases(payeeId)
     fun observePayeeTransactions(payeeId: Long): Flow<List<TxnRow>> = transactions.observeForPayee(payeeId, 30)
+    fun observeGroups(): Flow<List<String>> = payees.observeGroups()
+
+    suspend fun setPayeeType(id: Long, type: PayeeType) {
+        payees.setType(id, type)
+        onChange.onDataChanged()
+    }
+
+    /** Null or blank clears the group. */
+    suspend fun setPayeeGroup(id: Long, group: String?) {
+        payees.setGroup(id, group?.trim()?.ifEmpty { null })
+        onChange.onDataChanged()
+    }
 
     /** Regular payees by id, from the last 90 days. */
     suspend fun recurrences(): Map<Long, Recurrence> {
@@ -77,6 +90,7 @@ class RulesRepository(private val db: FinClaveDatabase, private val onChange: Ch
         transactions.movePayee(sourceId, targetId, now)
         payees.moveAliases(sourceId, targetId)
         payees.setDefaults(targetId, target.defaultCategoryId ?: source.defaultCategoryId, target.defaultKind ?: source.defaultKind)
+        if (target.group == null && source.group != null) payees.setGroup(targetId, source.group)
         payees.delete(sourceId)
     }.also { onChange.onDataChanged() }
 

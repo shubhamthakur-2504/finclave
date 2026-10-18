@@ -73,6 +73,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.finclave.app.data.Totals
 import com.finclave.app.quickadd.QuickAddActivity
 import com.finclave.app.data.db.TxnKind
+import com.finclave.app.data.db.PayeeType
 import com.finclave.app.data.db.TxnRow
 import com.finclave.app.ui.common.CategoryAvatar
 import com.finclave.app.ui.common.CategoryPickerSheet
@@ -196,6 +197,7 @@ fun HomeScreen(
                 picking = null
             },
             onDismiss = { picking = null },
+            rememberByDefault = row.payeeType == PayeeType.BUSINESS,
         )
     }
 }

@@ -7,7 +7,9 @@ import com.finclave.app.data.db.CategoryEntity
 import com.finclave.app.data.db.CategoryType
 import com.finclave.app.data.db.DismissedSuggestionEntity
 import com.finclave.app.data.db.FinClaveDatabase
+import com.finclave.app.data.Ingestor
 import com.finclave.app.data.db.PayeeEntity
+import com.finclave.app.data.db.PayeeType
 import com.finclave.app.data.db.SeedData
 import com.finclave.app.data.db.TxnKind
 import com.finclave.app.data.db.TxnRow
@@ -41,8 +43,34 @@ sealed interface InboxCard {
     }
 
     /**
-     * Transactions that need a category: everything from one payee in one direction is grouped,
-     * so a backlog of 30 milk payments is one decision.
+     * A repeating payment (same amount, same bank wording, steady rhythm) where one occurrence
+     * has a known payee: are the nameless ones the same payee? [applyTo] also covers nameless
+     * occurrences already reviewed, which still deserve the name.
+     */
+    data class SeriesPayee(
+        override val key: String,
+        val rows: List<TxnRow>,
+        val applyTo: List<Long>,
+        val payee: PayeeEntity,
+        val series: Series,
+    ) : InboxCard {
+        override val transactionIds get() = rows.map { it.txn.id }
+    }
+
+    /** A repeating payment that nobody has named: naming it once names every occurrence. */
+    data class NameSeries(
+        override val key: String,
+        val rows: List<TxnRow>,
+        val applyTo: List<Long>,
+        val series: Series,
+    ) : InboxCard {
+        override val transactionIds get() = rows.map { it.txn.id }
+    }
+
+    /**
+     * Transactions that need a category. A business's payments are grouped, so a backlog of 30
+     * electricity bills is one decision. A person can be paid for anything, so only payments of
+     * the same amount are grouped (30 × ₹40 to the milkman, but not ₹100 and ₹1,000 to a brother).
      */
     data class NeedsCategory(
         override val key: String,
@@ -51,6 +79,7 @@ sealed interface InboxCard {
         val payeeName: String?,
         val direction: Direction,
         val predicted: List<CategoryEntity>,
+        val payeeType: PayeeType? = null,
     ) : InboxCard {
         override val transactionIds get() = rows.map { it.txn.id }
         val totalPaise: Long get() = rows.sumOf { it.txn.amountPaise }
@@ -71,6 +100,7 @@ class InboxRepository(private val db: FinClaveDatabase, private val onChange: Ch
     private val payees = db.payeeDao()
     private val categories = db.categoryDao()
     private val rules = db.ruleDao()
+    private val ingestor = Ingestor(db)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observe(): Flow<Inbox> =
@@ -85,6 +115,7 @@ class InboxRepository(private val db: FinClaveDatabase, private val onChange: Ch
         val pairRows = transactions.getRows(pairs.flatMap { listOf(it.debitId, it.creditId) }.distinct()).associateBy { it.txn.id }
         val recurrences = Suggestions.recurrences(history.filter { it.occurredAt >= now - RECURRENCE_MILLIS })
         val guessPayees = HashMap<Long, PayeeEntity?>()
+        val allSeries = Suggestions.series(transactions.seriesRows(now - HISTORY_MILLIS))
 
         return withContext(Dispatchers.Default) {
             val cards = ArrayList<InboxCard>()
@@ -98,6 +129,24 @@ class InboxRepository(private val db: FinClaveDatabase, private val onChange: Ch
                 cards.add(InboxCard.Transfer(key, debit, credit))
                 used += pair.debitId
                 used += pair.creditId
+            }
+
+            val unreviewedById = unreviewed.associateBy { it.txn.id }
+            for (series in allSeries) {
+                val waiting = series.rowIds.mapNotNull(unreviewedById::get)
+                    .filter { it.txn.payeeId == null && it.txn.id !in used && Totals.needsCategory(it.txn) }
+                if (waiting.isEmpty() || series.payeeIds.size > 1) continue
+                val known = series.payeeIds.singleOrNull()
+                val key = "series:${series.key}:${known ?: "new"}"
+                if (key in dismissed) continue
+                val applyTo = series.namelessIds
+                if (known != null) {
+                    val payee = guessPayees.getOrPut(known) { payees.getById(known) } ?: continue
+                    cards.add(InboxCard.SeriesPayee(key, waiting, applyTo, payee, series))
+                } else {
+                    cards.add(InboxCard.NameSeries(key, waiting, applyTo, series))
+                }
+                used += waiting.map { it.txn.id }
             }
 
             val groups = LinkedHashMap<String, MutableList<TxnRow>>()
@@ -120,7 +169,11 @@ class InboxRepository(private val db: FinClaveDatabase, private val onChange: Ch
                         continue
                     }
                 }
-                val groupKey = txn.payeeId?.let { "payee:$it:${txn.direction}" } ?: "row:${txn.id}"
+                val groupKey = when {
+                    txn.payeeId == null -> "row:${txn.id}"
+                    row.payeeType == PayeeType.BUSINESS -> "payee:${txn.payeeId}:${txn.direction}"
+                    else -> "payee:${txn.payeeId}:${txn.direction}:${txn.amountPaise}"
+                }
                 groups.getOrPut(groupKey) { ArrayList() }.add(row)
             }
 
@@ -132,7 +185,7 @@ class InboxRepository(private val db: FinClaveDatabase, private val onChange: Ch
                     val fitting = { c: CategoryEntity -> (c.type == CategoryType.INCOME) == (first.direction == Direction.CREDIT) }
                     val predicted = Suggestions.predictCategories(first.amountPaise, first.direction, first.payeeId, first.occurredAt, history, limit = 6)
                         .mapNotNull(byId::get).filter(fitting).take(3)
-                    cards.add(InboxCard.NeedsCategory(key, rows, first.payeeId, rows.first().payeeName, first.direction, predicted))
+                    cards.add(InboxCard.NeedsCategory(key, rows, first.payeeId, rows.first().payeeName, first.direction, predicted, rows.first().payeeType))
                 }
             Inbox(cards)
         }
@@ -156,12 +209,34 @@ class InboxRepository(private val db: FinClaveDatabase, private val onChange: Ch
 
     /** Puts the payment on the guessed payee, and gives it that payee's usual category and meaning. */
     suspend fun confirmPayee(card: InboxCard.PayeeGuess) = db.withTransaction {
-        val now = System.currentTimeMillis()
-        val txn = card.row.txn
-        transactions.setPayee(txn.id, card.payee.id, now)
-        val kind = KindRules.forDirection(card.payee.defaultKind, txn.direction) ?: txn.kind
-        transactions.classify(listOf(txn.id), card.payee.defaultCategoryId ?: txn.categoryId, kind, now)
+        assignPayee(listOf(card.row.txn.id), listOf(card.row), card.payee)
     }.also { onChange.onDataChanged() }
+
+    /** "Yes, these are MyJio too." */
+    suspend fun confirmSeriesPayee(card: InboxCard.SeriesPayee) = db.withTransaction {
+        assignPayee(card.applyTo, card.rows, card.payee)
+    }.also { onChange.onDataChanged() }
+
+    /** Names every payment in a repeating series at once; an existing payee of that name is reused. */
+    suspend fun nameSeries(card: InboxCard.NameSeries, name: String) = db.withTransaction {
+        val payee = ingestor.resolvePayee(name.trim(), null, System.currentTimeMillis()) ?: return@withTransaction
+        assignPayee(card.applyTo, card.rows, payee)
+    }.also { onChange.onDataChanged() }
+
+    /**
+     * Sets [payee] on [ids]. Where the payee has a remembered category or meaning, the waiting
+     * [rows] get it and are done; otherwise they stay in the inbox, now asked under the payee's name.
+     */
+    private suspend fun assignPayee(ids: List<Long>, rows: List<TxnRow>, payee: PayeeEntity) {
+        val now = System.currentTimeMillis()
+        transactions.setPayeeFor(ids, payee.id, now)
+        for (row in rows) {
+            val txn = row.txn
+            val kind = KindRules.forDirection(payee.defaultKind, txn.direction)
+            if (payee.defaultCategoryId == null && kind == null) continue
+            transactions.classify(listOf(txn.id), payee.defaultCategoryId ?: txn.categoryId, kind ?: txn.kind, now)
+        }
+    }
 
     /**
      * Answers a [InboxCard.NeedsCategory] for all its transactions. With [rememberForPayee], the

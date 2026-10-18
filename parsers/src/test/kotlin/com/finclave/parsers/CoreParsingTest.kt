@@ -197,7 +197,7 @@ class NarrationParserTest {
 
         val mandate = NarrationParser.parse("UPI/RRN 564424842776/MandateExecute_Mr RAMESH KUM")
         assertEquals("RAMESH KUM", mandate.payeeName)
-        assertEquals("MandateExecute", mandate.note)
+        assertEquals("UPI AutoPay", mandate.note)
 
         // One underscore inside a single word is not the remark_name shape.
         assertEquals("BIG_BAZAAR", NarrationParser.parse("UPI/427412345601/BIG_BAZAAR").payeeName)
@@ -328,5 +328,27 @@ class OcrLayoutTest {
     fun separateRowsStaySeparate() {
         val text = OcrLayout.toText(listOf(frag("A", 10, 10), frag("B", 10, 40), frag("C", 10, 70)))
         assertEquals("A\nB\nC", text)
+    }
+}
+
+class PayeeTypesTest {
+
+    @Test
+    fun businessesAreRecognisedByUpiIdOrName() {
+        assertTrue(PayeeTypes.isLikelyBusiness("MYJIO", "myjio4.easebuzz@hdfcbank"))
+        assertTrue(PayeeTypes.isLikelyBusiness(null, "q123456789@ybl"))
+        assertTrue(PayeeTypes.isLikelyBusiness("Sharma", "gpay-11223344@okbizaxis"))
+        assertTrue(PayeeTypes.isLikelyBusiness("UTHAAN TECHNOLOGIE", null))
+        assertTrue(PayeeTypes.isLikelyBusiness("SHREE GANESH KIRANA STORES", null))
+        assertTrue(PayeeTypes.isLikelyBusiness(null, "airtelpayments@icici"))
+    }
+
+    @Test
+    fun peopleAndUnknownsAreTreatedAsPeople() {
+        assertFalse(PayeeTypes.isLikelyBusiness("Sumit Ka", null))
+        assertFalse(PayeeTypes.isLikelyBusiness("VIVEKKUMAR PARMA TIWARI", null))
+        assertFalse(PayeeTypes.isLikelyBusiness("RAMESH KUMAR", "ramesh@okaxis"))
+        assertFalse(PayeeTypes.isLikelyBusiness(null, "9876543210@ybl"))
+        assertFalse(PayeeTypes.isLikelyBusiness(null, null))
     }
 }
