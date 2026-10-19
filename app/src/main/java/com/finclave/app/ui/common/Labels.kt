@@ -26,6 +26,8 @@ val TxnKind.label: String
         TxnKind.INVESTMENT -> "Investment"
         TxnKind.REFUND -> "Refund"
         TxnKind.REVERSED -> "Reversed"
+        TxnKind.BORROWED -> "Borrowed"
+        TxnKind.REPAID_BY_ME -> "Paid back"
     }
 
 /** One line on what choosing this kind does to the totals. */
@@ -40,11 +42,17 @@ val TxnKind.hint: String
         TxnKind.INVESTMENT -> "Savings or investment. Not counted as spending."
         TxnKind.REFUND -> "Money back for something you bought. Reduces spending."
         TxnKind.REVERSED -> "A failed payment or its reversal. Not counted in the totals."
+        TxnKind.BORROWED -> "Money you have to give back. Not counted as income."
+        TxnKind.REPAID_BY_ME -> "Paying back money you borrowed. Not counted as spending."
     }
 
 fun kindsFor(direction: Direction): List<TxnKind> = when (direction) {
-    Direction.DEBIT -> listOf(TxnKind.SPEND, TxnKind.TRANSFER, TxnKind.LOAN_GIVEN, TxnKind.GIFT, TxnKind.INVESTMENT, TxnKind.REVERSED)
-    Direction.CREDIT -> listOf(TxnKind.INCOME, TxnKind.TRANSFER, TxnKind.LOAN_REPAID, TxnKind.REFUND, TxnKind.GIFT, TxnKind.REVERSED)
+    Direction.DEBIT -> listOf(
+        TxnKind.SPEND, TxnKind.TRANSFER, TxnKind.LOAN_GIVEN, TxnKind.REPAID_BY_ME, TxnKind.GIFT, TxnKind.INVESTMENT, TxnKind.REVERSED,
+    )
+    Direction.CREDIT -> listOf(
+        TxnKind.INCOME, TxnKind.TRANSFER, TxnKind.LOAN_REPAID, TxnKind.BORROWED, TxnKind.REFUND, TxnKind.GIFT, TxnKind.REVERSED,
+    )
 }
 
 val Channel.label: String

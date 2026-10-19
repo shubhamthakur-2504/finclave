@@ -108,6 +108,31 @@ class MigrationTest {
         }
     }
 
+    @Test
+    fun version4To5AddsSplitsAndLedgerWithoutTouchingTransactions() {
+        helper.createDatabase(DB, 4).apply {
+            execSQL("INSERT INTO accounts (id, name, type, created_at, ownership) VALUES (1, 'Central Bank', 'BANK', 0, 'MINE')")
+            execSQL(
+                "INSERT INTO transactions (id, amount_paise, occurred_at, has_time, direction, channel, account_id, source, kind, " +
+                    "dedup_key, created_at, updated_at, is_deleted, reviewed) " +
+                    "VALUES (1, 90000, 1, 1, 'DEBIT', 'UPI', 1, 'STATEMENT', 'SPEND', 'a', 0, 0, 0, 1)",
+            )
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(DB, 5, true, *Migrations.ALL)
+
+        db.query("SELECT amount_paise, split_paise FROM transactions").use { c ->
+            c.moveToFirst()
+            assertEquals(90000L, c.getLong(0))
+            assertEquals(0L, c.getLong(1))
+        }
+        db.query("SELECT COUNT(*) FROM splits").use { c ->
+            c.moveToFirst()
+            assertEquals(0, c.getInt(0))
+        }
+    }
+
     private companion object {
         const val DB = "migration-test.db"
     }

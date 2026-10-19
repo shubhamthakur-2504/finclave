@@ -8,6 +8,7 @@ import com.finclave.app.capture.CaptureNotifier
 import com.finclave.app.capture.CaptureProcessor
 import com.finclave.app.capture.CaptureSource
 import com.finclave.app.data.Ingestor
+import com.finclave.app.data.ledger.LedgerRepository
 import com.finclave.app.data.Repository
 import com.finclave.app.data.db.FinClaveDatabase
 import com.finclave.app.data.smart.InboxRepository
@@ -47,6 +48,7 @@ class AppContainer(context: Context) {
     val statementImporter: StatementImporter by lazy { StatementImporter(context, repository, ingestor, prefs) }
     val inbox: InboxRepository by lazy { InboxRepository(database, widgetRefresher) }
     val rules: RulesRepository by lazy { RulesRepository(database, widgetRefresher) }
+    val ledger: LedgerRepository by lazy { LedgerRepository(database, repository, ingestor, widgetRefresher) }
     private val captureNotifier by lazy { CaptureNotifier(context, database, prefs) }
     val capture: CaptureProcessor by lazy {
         CaptureProcessor(database, ingestor, widgetRefresher, captureNotifier) { source ->

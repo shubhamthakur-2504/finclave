@@ -5,6 +5,7 @@ package com.finclave.app.ui.editor
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -68,6 +69,7 @@ import com.finclave.app.ui.common.label
 import com.finclave.app.ui.theme.AccentAmber
 import com.finclave.app.ui.theme.AccentRed
 import com.finclave.parsers.Direction
+import com.finclave.parsers.Money
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -163,6 +165,8 @@ fun EditorContent(
                 modifier = Modifier.padding(start = 4.dp, top = 4.dp),
             )
         }
+
+        if (editor.supportsSplits && form.splittable) SplitSection(form, editor)
 
         val meaningful = form.categoryId != null || (form.kind != TxnKind.SPEND && form.kind != TxnKind.INCOME)
         if (form.payeeName.isNotBlank() && meaningful) {
@@ -310,6 +314,56 @@ private fun DateTimeRow(date: LocalDate, time: LocalTime?, onDate: (LocalDate) -
                 }
             },
             text = { TimePicker(state = state) },
+        )
+    }
+}
+
+/**
+ * "Split with others": each person's share becomes money they owe the user, and only what's
+ * left counts as the user's spending.
+ */
+@Composable
+private fun SplitSection(form: EditorForm, editor: TransactionEditor) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (form.splits.isEmpty()) {
+            TextButton(onClick = editor::addSplit, contentPadding = PaddingValues(0.dp)) { Text("Split with others…") }
+            return@Column
+        }
+        SectionLabel("Split with others")
+        form.splits.forEachIndexed { index, draft ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = draft.name,
+                    onValueChange = { editor.updateSplit(index, draft.copy(name = it)) },
+                    placeholder = { Text("Name") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = draft.amountText,
+                    onValueChange = { editor.updateSplit(index, draft.copy(amountText = it)) },
+                    placeholder = { Text("₹") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.width(110.dp),
+                )
+                TextButton(onClick = { editor.removeSplit(index) }) { Text("✕") }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = editor::addSplit) { Text("Add person") }
+            TextButton(onClick = editor::splitEqually, enabled = form.amountPaise != null) { Text("Split equally") }
+        }
+        val amount = form.amountPaise
+        Text(
+            when {
+                amount == null -> "Enter the amount first."
+                form.splitTooBig -> "The shares add up to more than the payment."
+                else -> "Your share: ${Money.formatInr(amount - form.splitPaise)}. The rest is owed to you and isn't counted as your spending."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = if (form.splitTooBig) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

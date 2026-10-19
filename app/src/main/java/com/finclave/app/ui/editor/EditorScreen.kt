@@ -43,13 +43,14 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.finclave.app.FinClaveApp
 import com.finclave.app.data.Repository
+import com.finclave.app.data.ledger.LedgerRepository
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-class EditorViewModel(repository: Repository, savedState: SavedStateHandle) : ViewModel() {
+class EditorViewModel(repository: Repository, ledger: LedgerRepository, savedState: SavedStateHandle) : ViewModel() {
 
-    val editor = TransactionEditor(repository, viewModelScope)
+    val editor = TransactionEditor(repository, viewModelScope, ledger)
     val categories = repository.observeCategories().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val accounts = repository.observeAccounts().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -70,7 +71,7 @@ class EditorViewModel(repository: Repository, savedState: SavedStateHandle) : Vi
         val Factory = viewModelFactory {
             initializer {
                 val app = this[APPLICATION_KEY] as FinClaveApp
-                EditorViewModel(app.container.repository, createSavedStateHandle())
+                EditorViewModel(app.container.repository, app.container.ledger, createSavedStateHandle())
             }
         }
     }

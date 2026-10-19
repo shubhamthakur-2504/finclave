@@ -253,6 +253,7 @@ fun PayeeDetailScreen(
     onBack: () -> Unit,
     onOpenTransaction: (Long) -> Unit,
     onMerged: (targetId: Long) -> Unit,
+    onOpenLending: (Long) -> Unit,
     viewModel: PayeeDetailViewModel = viewModel(factory = PayeeDetailViewModel.Factory),
 ) {
     val payee by viewModel.payee.collectAsStateWithLifecycle()
@@ -268,7 +269,10 @@ fun PayeeDetailScreen(
             TopAppBar(
                 title = { Text(current?.displayName ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
-                actions = { TextButton(onClick = { merging = true }) { Text("Merge") } },
+                actions = {
+                    TextButton(onClick = { onOpenLending(viewModel.payeeId) }) { Text("Lending") }
+                    TextButton(onClick = { merging = true }) { Text("Merge") }
+                },
             )
         },
     ) { padding ->

@@ -68,5 +68,27 @@ object Migrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+    /** Phase 5: splitting a payment with others, and manual ledger entries (owed from before, forgiven). */
+    val MIGRATION_4_5 = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `transactions` ADD COLUMN `split_paise` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `splits` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `transaction_id` INTEGER NOT NULL, " +
+                    "`payee_id` INTEGER NOT NULL, `amount_paise` INTEGER NOT NULL, `created_at` INTEGER NOT NULL, " +
+                    "FOREIGN KEY(`transaction_id`) REFERENCES `transactions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
+                    "FOREIGN KEY(`payee_id`) REFERENCES `payees`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_splits_transaction_id` ON `splits` (`transaction_id`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_splits_payee_id` ON `splits` (`payee_id`)")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `ledger_entries` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `payee_id` INTEGER NOT NULL, " +
+                    "`amount_paise` INTEGER NOT NULL, `kind` TEXT NOT NULL, `note` TEXT, `occurred_at` INTEGER NOT NULL, " +
+                    "`created_at` INTEGER NOT NULL, " +
+                    "FOREIGN KEY(`payee_id`) REFERENCES `payees`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_ledger_entries_payee_id` ON `ledger_entries` (`payee_id`)")
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
 }

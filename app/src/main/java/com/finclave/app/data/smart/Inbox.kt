@@ -42,6 +42,19 @@ sealed interface InboxCard {
         override val transactionIds get() = emptyList<Long>()
     }
 
+    /**
+     * Money from someone who owes the user ("Sumit owes you ₹2,000; ₹500 from Sumit: a repayment?"),
+     * or to someone the user owes. [kind] is what "yes" makes it.
+     */
+    data class Repayment(
+        override val key: String,
+        val row: TxnRow,
+        val balancePaise: Long,
+        val kind: TxnKind,
+    ) : InboxCard {
+        override val transactionIds get() = listOf(row.txn.id)
+    }
+
     /** The same amount left one account and reached another: a transfer between your own accounts? */
     data class Transfer(override val key: String, val debit: TxnRow, val credit: TxnRow) : InboxCard {
         override val transactionIds get() = listOf(debit.txn.id, credit.txn.id)
@@ -132,6 +145,7 @@ class InboxRepository(private val db: FinClaveDatabase, private val onChange: Ch
         val recurrences = Suggestions.recurrences(history.filter { it.occurredAt >= now - RECURRENCE_MILLIS })
         val guessPayees = HashMap<Long, PayeeEntity?>()
         val allSeries = Suggestions.series(transactions.seriesRows(now - HISTORY_MILLIS))
+        val balances = db.ledgerDao().balances().associate { it.payeeId to it.balancePaise }
         val heldSummaries = db.rawEventDao().heldSummaries()
         val heldAccounts = heldSummaries.mapNotNull { db.accountDao().getById(it.accountId) }.associateBy { it.id }
 
@@ -172,6 +186,22 @@ class InboxRepository(private val db: FinClaveDatabase, private val onChange: Ch
                     cards.add(InboxCard.NameSeries(key, waiting, applyTo, series))
                 }
                 used += waiting.map { it.txn.id }
+            }
+
+            // Money with someone who has an open balance is most likely settling it.
+            for (row in unreviewed) {
+                val txn = row.txn
+                if (txn.id in used || !Totals.needsCategory(txn)) continue
+                val balance = txn.payeeId?.let(balances::get) ?: continue
+                val kind = when {
+                    txn.direction == Direction.CREDIT && balance > 0 -> TxnKind.LOAN_REPAID
+                    txn.direction == Direction.DEBIT && balance < 0 -> TxnKind.REPAID_BY_ME
+                    else -> continue
+                }
+                val key = "repay:${txn.id}"
+                if (key in dismissed) continue
+                cards.add(InboxCard.Repayment(key, row, balance, kind))
+                used += txn.id
             }
 
             val groups = LinkedHashMap<String, MutableList<TxnRow>>()
@@ -226,6 +256,11 @@ class InboxRepository(private val db: FinClaveDatabase, private val onChange: Ch
 
     /** "No" to a suggestion: never ask it again. The transactions themselves stay in the inbox if they still need a category. */
     suspend fun dismiss(card: InboxCard) = rules.dismiss(DismissedSuggestionEntity(card.key, System.currentTimeMillis()))
+
+    suspend fun confirmRepayment(card: InboxCard.Repayment) {
+        transactions.classify(listOf(card.row.txn.id), null, card.kind, System.currentTimeMillis())
+        onChange.onDataChanged()
+    }
 
     suspend fun markCardBillAsTransfer(card: InboxCard.CardBill) {
         transactions.classify(listOf(card.row.txn.id), null, TxnKind.TRANSFER, System.currentTimeMillis())

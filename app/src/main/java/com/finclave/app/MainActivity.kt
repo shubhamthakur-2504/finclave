@@ -41,6 +41,9 @@ import androidx.navigation.navArgument
 import kotlinx.coroutines.flow.MutableStateFlow
 import com.finclave.app.ui.capture.CaptureScreen
 import com.finclave.app.ui.categories.CategoriesScreen
+import com.finclave.app.ui.ledger.LendingScreen
+import com.finclave.app.ui.ledger.PersonLedgerScreen
+import com.finclave.app.ui.ledger.PersonLedgerViewModel
 import com.finclave.app.ui.editor.EditorScreen
 import com.finclave.app.ui.editor.EditorViewModel
 import com.finclave.app.ui.home.HomeScreen
@@ -148,6 +151,7 @@ private fun FinClaveNavHost(pendingRoute: MutableStateFlow<String?>) {
                 onPayees = { nav.navigate("payees") },
                 onRules = { nav.navigate("rules") },
                 onCaptureSetup = { nav.navigate("capture") },
+                onLending = { nav.navigate("lending") },
             )
         }
         composable(
@@ -175,6 +179,20 @@ private fun FinClaveNavHost(pendingRoute: MutableStateFlow<String?>) {
                 onOpenTransaction = { id -> nav.navigate("editor?${EditorViewModel.ARG_ID}=$id") },
                 // The merged-away payee no longer exists: replace its screen with the one it went into.
                 onMerged = { target -> nav.navigate("payee/$target") { popUpTo("payees") } },
+                onOpenLending = { id -> nav.navigate("lending/$id") },
+            )
+        }
+        composable("lending") {
+            LendingScreen(onBack = { nav.popBackStack() }, onOpen = { id -> nav.navigate("lending/$id") })
+        }
+        composable(
+            route = "lending/{${PersonLedgerViewModel.ARG_ID}}",
+            arguments = listOf(navArgument(PersonLedgerViewModel.ARG_ID) { type = NavType.LongType }),
+        ) {
+            PersonLedgerScreen(
+                onBack = { nav.popBackStack() },
+                onOpenTransaction = { id -> nav.navigate("editor?${EditorViewModel.ARG_ID}=$id") },
+                onOpenPayee = { id -> nav.navigate("payee/$id") },
             )
         }
         composable("rules") {

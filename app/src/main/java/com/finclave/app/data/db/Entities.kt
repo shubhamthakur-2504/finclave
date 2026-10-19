@@ -23,7 +23,27 @@ enum class CategoryType { ESSENTIAL, DISCRETIONARY, BILL, INCOME, BANK_CHARGE, O
  * What a movement of money *means*, independent of its direction. Only SPEND, INCOME and
  * REFUND enter the spend/income totals; the rest are logged but kept out of them.
  */
-enum class TxnKind { SPEND, INCOME, TRANSFER, LOAN_GIVEN, LOAN_REPAID, GIFT, INVESTMENT, REFUND, REVERSED }
+enum class TxnKind {
+    SPEND, INCOME, TRANSFER, LOAN_GIVEN, LOAN_REPAID, GIFT, INVESTMENT, REFUND, REVERSED,
+
+    /** Money in that the user owes back (someone lent it to them). */
+    BORROWED,
+
+    /** Money out paying back what the user borrowed. */
+    REPAID_BY_ME,
+}
+
+/** A manual change to what someone owes, outside any transaction. */
+enum class LedgerEntryKind {
+    /** Owed from before the user started using the app. */
+    OPENING,
+
+    /** Let go: the rest of a loan becomes a gift. */
+    FORGIVEN,
+
+    /** Any other correction ("we settled ₹200 in cash"). */
+    ADJUSTMENT,
+}
 
 /** How a transaction reached the app. NOTIFICATION arrives with the automation phase. */
 enum class Source { STATEMENT, SHARE, MANUAL, NOTIFICATION }
@@ -158,6 +178,67 @@ data class TransactionEntity(
     @ColumnInfo(defaultValue = "0") val reviewed: Boolean = false,
     /** The other half of a transfer between the user's own accounts. */
     @ColumnInfo(name = "linked_txn_id") val linkedTxnId: Long? = null,
+    /**
+     * How much of this payment was for other people (sum of its [SplitEntity] rows). Only the
+     * rest counts as the user's spending; the split part is owed back to them.
+     */
+    @ColumnInfo(name = "split_paise", defaultValue = "0") val splitPaise: Long = 0,
+)
+
+/** "₹300 of this dinner was Rahul's": a share of a payment the user made that someone owes back. */
+@Entity(
+    tableName = "splits",
+    foreignKeys = [
+        ForeignKey(entity = TransactionEntity::class, parentColumns = ["id"], childColumns = ["transaction_id"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(entity = PayeeEntity::class, parentColumns = ["id"], childColumns = ["payee_id"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("transaction_id"), Index("payee_id")],
+)
+data class SplitEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(name = "transaction_id") val transactionId: Long,
+    @ColumnInfo(name = "payee_id") val payeeId: Long,
+    @ColumnInfo(name = "amount_paise") val amountPaise: Long,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+)
+
+/**
+ * A change to what someone owes that no bank transaction shows. Positive: they owe the user
+ * more; negative: they owe less (or the user owes them).
+ */
+@Entity(
+    tableName = "ledger_entries",
+    foreignKeys = [
+        ForeignKey(entity = PayeeEntity::class, parentColumns = ["id"], childColumns = ["payee_id"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("payee_id")],
+)
+data class LedgerEntryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(name = "payee_id") val payeeId: Long,
+    @ColumnInfo(name = "amount_paise") val amountPaise: Long,
+    val kind: LedgerEntryKind,
+    val note: String? = null,
+    @ColumnInfo(name = "occurred_at") val occurredAt: Long,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+)
+
+/** One person's running balance. Positive: they owe the user; negative: the user owes them. */
+data class PersonBalance(
+    @ColumnInfo(name = "payee_id") val payeeId: Long,
+    @ColumnInfo(name = "display_name") val displayName: String,
+    @ColumnInfo(name = "payee_group") val group: String?,
+    @ColumnInfo(name = "balance_paise") val balancePaise: Long,
+    @ColumnInfo(name = "last_at") val lastAt: Long?,
+)
+
+/** A split as shown on a person's page: the share and the payment it came from. */
+data class SplitLine(
+    @ColumnInfo(name = "transaction_id") val transactionId: Long,
+    @ColumnInfo(name = "amount_paise") val amountPaise: Long,
+    @ColumnInfo(name = "occurred_at") val occurredAt: Long,
+    @ColumnInfo(name = "payee_name") val paidTo: String?,
+    val notes: String?,
 )
 
 /**

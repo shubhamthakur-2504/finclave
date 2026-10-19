@@ -5,6 +5,8 @@ import com.finclave.app.data.Repository
 import com.finclave.app.data.Timestamps
 import com.finclave.app.data.db.AccountType
 import com.finclave.app.data.db.PayeeEntity
+import com.finclave.app.data.ledger.LedgerRepository
+import com.finclave.app.data.ledger.SplitShare
 import com.finclave.app.data.db.PayeeType
 import com.finclave.app.data.db.Source
 import com.finclave.app.data.db.TransactionEntity
@@ -30,6 +32,11 @@ import java.time.temporal.ChronoUnit
 
 enum class Banner { ALREADY_LOGGED, AMOUNT_UNCERTAIN, STATUS_FAILED, STATUS_PENDING }
 
+/** One person's share of a split payment, as typed. */
+data class SplitDraft(val name: String = "", val amountText: String = "") {
+    val amountPaise: Long? get() = Money.toPaise(amountText.trim())?.takeIf { it > 0 }
+}
+
 data class EditorForm(
     val transactionId: Long? = null,
     val amountText: String = "",
@@ -51,16 +58,28 @@ data class EditorForm(
     val banners: List<Banner> = emptyList(),
     /** True when this edits a saved transaction that already has a payee: typing renames that payee. */
     val editsExistingPayee: Boolean = false,
+    /** Other people's shares of this payment; only spending can be split. */
+    val splits: List<SplitDraft> = emptyList(),
 ) {
     val amountPaise: Long? get() = Money.toPaise(amountText.trim())?.takeIf { it > 0 }
-    val canSave: Boolean get() = amountPaise != null
+    val splittable: Boolean get() = direction == Direction.DEBIT && kind == TxnKind.SPEND
+    val splitPaise: Long get() = if (splittable) splits.sumOf { it.amountPaise ?: 0L } else 0L
+    val splitTooBig: Boolean get() = amountPaise?.let { splitPaise > it } == true
+    val canSave: Boolean get() = amountPaise != null && !splitTooBig
 }
 
 /**
  * The state behind the add / edit / confirm-a-share screen. Not a ViewModel itself, so both the
  * in-app editor and the share screen can own one.
  */
-class TransactionEditor(private val repository: Repository, private val scope: CoroutineScope) {
+class TransactionEditor(
+    private val repository: Repository,
+    private val scope: CoroutineScope,
+    /** Null where splitting isn't offered (the quick share sheet). */
+    private val ledger: LedgerRepository? = null,
+) {
+
+    val supportsSplits: Boolean get() = ledger != null
 
     private val _form = MutableStateFlow<EditorForm?>(null)
     val form: StateFlow<EditorForm?> = _form.asStateFlow()
@@ -103,6 +122,7 @@ class TransactionEditor(private val repository: Repository, private val scope: C
             editsExistingPayee = payee != null,
             rememberCategory = payee?.type?.let { it == PayeeType.BUSINESS }
                 ?: repository.isBusiness(txn.rawPayeeName ?: fillFrom?.payeeName, txn.vpa ?: fillFrom?.vpa),
+            splits = ledger?.splitsOf(txn.id).orEmpty().map { SplitDraft(it.name, Money.toEditable(it.amountPaise)) },
         )
         return true
     }
@@ -216,12 +236,38 @@ class TransactionEditor(private val repository: Repository, private val scope: C
             notes = form.notes.trim().ifEmpty { null },
             rememberForPayee = form.rememberCategory,
         )
-        return if (form.transactionId != null) {
+        val id = if (form.transactionId != null) {
             repository.updateExisting(form.transactionId, input)
             form.transactionId
         } else {
             repository.saveNew(input, source, origin, rawTextToStore, parsedContext)
         }
+        // Only spending is split; changing the type to anything else clears the shares.
+        val shares = if (form.splittable) {
+            form.splits.mapNotNull { draft -> draft.amountPaise?.let { SplitShare(draft.name, it) } }.filter { it.name.isNotBlank() }
+        } else {
+            emptyList()
+        }
+        if (ledger != null && (shares.isNotEmpty() || form.transactionId != null)) ledger.setSplits(id, shares)
+        return id
+    }
+
+    // ---- splitting
+
+    fun addSplit() = update { it.copy(splits = it.splits + SplitDraft()) }
+
+    fun removeSplit(index: Int) = update { it.copy(splits = it.splits.filterIndexed { i, _ -> i != index }) }
+
+    fun updateSplit(index: Int, draft: SplitDraft) = update { form ->
+        form.copy(splits = form.splits.mapIndexed { i, old -> if (i == index) draft else old })
+    }
+
+    /** Everyone, the user included, pays the same; the user takes any odd paise. */
+    fun splitEqually() = update { form ->
+        val amount = form.amountPaise ?: return@update form
+        val people = form.splits.ifEmpty { listOf(SplitDraft()) }
+        val each = amount / (people.size + 1)
+        form.copy(splits = people.map { it.copy(amountText = Money.toEditable(each)) })
     }
 
     suspend fun delete() {

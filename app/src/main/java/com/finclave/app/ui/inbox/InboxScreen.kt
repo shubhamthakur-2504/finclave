@@ -103,6 +103,7 @@ class InboxViewModel(
     fun confirmTransfer(card: InboxCard.Transfer) = launch { inbox.confirmTransfer(card) }
     fun answerAccount(card: InboxCard.AccountQuestion, mine: Boolean) = launch { capture.answerAccount(card.account.id, mine) }
     fun cardBill(card: InboxCard.CardBill) = launch { inbox.markCardBillAsTransfer(card) }
+    fun confirmRepayment(card: InboxCard.Repayment) = launch { inbox.confirmRepayment(card) }
     fun confirmPayee(card: InboxCard.PayeeGuess) = launch { inbox.confirmPayee(card) }
     fun confirmSeriesPayee(card: InboxCard.SeriesPayee) = launch { inbox.confirmSeriesPayee(card) }
     fun nameSeries(card: InboxCard.NameSeries, name: String) = launch { inbox.nameSeries(card, name) }
@@ -187,6 +188,7 @@ fun InboxScreen(onBack: () -> Unit, onOpen: (Long) -> Unit, viewModel: InboxView
                         is InboxCard.AccountQuestion -> AccountQuestionCard(card, viewModel, modifier)
                         is InboxCard.Transfer -> TransferCard(card, viewModel, onOpen, modifier)
                         is InboxCard.CardBill -> CardBillCard(card, viewModel, onOpen, modifier)
+                        is InboxCard.Repayment -> RepaymentCard(card, viewModel, onOpen, modifier)
                         is InboxCard.PayeeGuess -> PayeeGuessCard(card, viewModel, onOpen, modifier)
                         is InboxCard.SeriesPayee -> SeriesPayeeCard(card, viewModel, onOpen, modifier)
                         is InboxCard.NameSeries -> NameSeriesCard(card, viewModel, onOpen, modifier)
@@ -345,6 +347,26 @@ private fun TransferCard(card: InboxCard.Transfer, viewModel: InboxViewModel, on
 }
 
 @Composable
+private fun RepaymentCard(card: InboxCard.Repayment, viewModel: InboxViewModel, onOpen: (Long) -> Unit, modifier: Modifier) {
+    val name = card.row.payeeName ?: "them"
+    val theyPay = card.kind == TxnKind.LOAN_REPAID
+    InboxCardShell(modifier) {
+        Question(if (theyPay) "Paying you back?" else "Paying $name back?")
+        Text(
+            if (theyPay) {
+                "$name owes you ${inr(card.balancePaise)}. If this is a repayment, it comes off what they owe and doesn't count as income."
+            } else {
+                "You owe $name ${inr(-card.balancePaise)}. If this pays it back, it comes off what you owe and doesn't count as spending."
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        RowLine(card.row, onOpen)
+        YesNo(if (theyPay) "Yes, repayment" else "Yes, paying back", "No", onYes = { viewModel.confirmRepayment(card) }, onNo = { viewModel.dismiss(card) })
+    }
+}
+
+@Composable
 private fun CardBillCard(card: InboxCard.CardBill, viewModel: InboxViewModel, onOpen: (Long) -> Unit, modifier: Modifier) {
     InboxCardShell(modifier) {
         Question("Credit card bill?")
@@ -480,6 +502,7 @@ private fun NeedsCategoryCard(
                 salary?.let { CategoryChoice(it) { viewModel.classify(card, it.id, TxnKind.INCOME, rememberFor) } }
                 KindChoice(TxnKind.REFUND) { viewModel.classify(card, null, TxnKind.REFUND, rememberFor) }
                 KindChoice(TxnKind.LOAN_REPAID) { viewModel.classify(card, null, TxnKind.LOAN_REPAID, rememberFor) }
+                KindChoice(TxnKind.BORROWED) { viewModel.classify(card, null, TxnKind.BORROWED, rememberFor) }
                 KindChoice(TxnKind.TRANSFER, "My own money") { viewModel.classify(card, null, TxnKind.TRANSFER, rememberFor) }
                 card.predicted.filter { it.id != salary?.id && it.id != other?.id }.forEach { category ->
                     CategoryChoice(category) { viewModel.classify(card, category.id, TxnKind.INCOME, rememberFor) }
@@ -491,6 +514,7 @@ private fun NeedsCategoryCard(
                 }
                 SuggestionChip(onClick = onMore, label = { Text("Other category…") })
                 KindChoice(TxnKind.LOAN_GIVEN, "Lent") { viewModel.classify(card, null, TxnKind.LOAN_GIVEN, rememberFor) }
+                KindChoice(TxnKind.REPAID_BY_ME) { viewModel.classify(card, null, TxnKind.REPAID_BY_ME, rememberFor) }
                 KindChoice(TxnKind.GIFT) { viewModel.classify(card, null, TxnKind.GIFT, rememberFor) }
                 KindChoice(TxnKind.TRANSFER, "My own account") { viewModel.classify(card, null, TxnKind.TRANSFER, rememberFor) }
             }

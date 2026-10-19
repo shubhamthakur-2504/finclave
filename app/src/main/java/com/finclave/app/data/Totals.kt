@@ -10,10 +10,10 @@ import com.finclave.parsers.Direction
  */
 object Totals {
 
-    /** Spending, net of refunds. */
+    /** Spending, net of refunds. Of a split payment only the user's own share counts; the rest is owed back. */
     fun spent(transactions: Iterable<TransactionEntity>): Long = transactions.sumOf {
         when {
-            it.direction == Direction.DEBIT && it.kind == TxnKind.SPEND -> it.amountPaise
+            it.direction == Direction.DEBIT && it.kind == TxnKind.SPEND -> it.amountPaise - it.splitPaise
             it.direction == Direction.CREDIT && it.kind == TxnKind.REFUND -> -it.amountPaise
             else -> 0L
         }

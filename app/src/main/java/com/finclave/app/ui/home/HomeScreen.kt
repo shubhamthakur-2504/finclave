@@ -101,8 +101,10 @@ fun HomeScreen(
     onPayees: () -> Unit,
     onRules: () -> Unit,
     onCaptureSetup: () -> Unit,
+    onLending: () -> Unit,
     viewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory),
 ) {
+    val lending by viewModel.lending.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val categories by viewModel.categories.collectAsStateWithLifecycle()
     val cash by viewModel.cash.collectAsStateWithLifecycle()
@@ -124,6 +126,7 @@ fun HomeScreen(
                     onCategories = onCategories,
                     onPayees = onPayees,
                     onRules = onRules,
+                    onLending = onLending,
                     onSettings = onSettings,
                 )
             }
@@ -159,6 +162,9 @@ fun HomeScreen(
                             onQuickAdd = { context.startActivity(QuickAddActivity.intent(context)) },
                             onCount = { counting = true },
                         )
+                    }
+                    if (!lending.isEmpty) {
+                        item(key = "lending") { LendingCard(lending, onClick = onLending) }
                     }
                 }
                 item(key = "filters") {
@@ -217,6 +223,7 @@ private fun HomeTopBar(
     onCategories: () -> Unit,
     onPayees: () -> Unit,
     onRules: () -> Unit,
+    onLending: () -> Unit,
     onSettings: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -236,6 +243,7 @@ private fun HomeTopBar(
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Import statement") }, onClick = { menu = false; onImport() })
                     DropdownMenuItem(text = { Text("Payees") }, onClick = { menu = false; onPayees() })
+                    DropdownMenuItem(text = { Text("Lending") }, onClick = { menu = false; onLending() })
                     DropdownMenuItem(text = { Text("Rules") }, onClick = { menu = false; onRules() })
                     DropdownMenuItem(text = { Text("Categories") }, onClick = { menu = false; onCategories() })
                     DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; onSettings() })
@@ -422,5 +430,29 @@ private fun FirstRun(onImport: () -> Unit, onAdd: () -> Unit, modifier: Modifier
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
+    }
+}
+
+/** "Owed to you ₹2,000 · You owe ₹500", shown only when something is outstanding. */
+@Composable
+private fun LendingCard(totals: com.finclave.app.data.ledger.LendingTotals, onClick: () -> Unit) {
+    androidx.compose.material3.Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Lending", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    listOfNotNull(
+                        totals.owedToMePaise.takeIf { it > 0 }?.let { "Owed to you ${inr(it)}" },
+                        totals.iOwePaise.takeIf { it > 0 }?.let { "You owe ${inr(it)}" },
+                    ).joinToString(" · "),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+            }
+            Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }

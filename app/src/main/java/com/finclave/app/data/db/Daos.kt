@@ -18,6 +18,27 @@ private const val ROW_SELECT = """
     WHERE t.is_deleted = 0
 """
 
+
+private const val BALANCE_SELECT = """
+    SELECT p.id AS payee_id, p.display_name AS display_name, p.payee_group AS payee_group,
+      COALESCE((SELECT SUM(CASE
+          WHEN t.kind = 'LOAN_GIVEN' AND t.direction = 'DEBIT' THEN t.amount_paise
+          WHEN t.kind = 'LOAN_REPAID' AND t.direction = 'CREDIT' THEN -t.amount_paise
+          WHEN t.kind = 'BORROWED' AND t.direction = 'CREDIT' THEN -t.amount_paise
+          WHEN t.kind = 'REPAID_BY_ME' AND t.direction = 'DEBIT' THEN t.amount_paise
+          ELSE 0 END) FROM transactions t WHERE t.payee_id = p.id AND t.is_deleted = 0), 0)
+      + COALESCE((SELECT SUM(s.amount_paise) FROM splits s JOIN transactions t ON t.id = s.transaction_id
+          WHERE s.payee_id = p.id AND t.is_deleted = 0), 0)
+      + COALESCE((SELECT SUM(l.amount_paise) FROM ledger_entries l WHERE l.payee_id = p.id), 0) AS balance_paise,
+      MAX(
+        COALESCE((SELECT MAX(t.occurred_at) FROM transactions t WHERE t.payee_id = p.id AND t.is_deleted = 0
+          AND t.kind IN ('LOAN_GIVEN', 'LOAN_REPAID', 'BORROWED', 'REPAID_BY_ME')), 0),
+        COALESCE((SELECT MAX(t.occurred_at) FROM splits s JOIN transactions t ON t.id = s.transaction_id WHERE s.payee_id = p.id), 0),
+        COALESCE((SELECT MAX(l.occurred_at) FROM ledger_entries l WHERE l.payee_id = p.id), 0)
+      ) AS last_at
+    FROM payees p
+"""
+
 @Dao
 interface TransactionDao {
 
@@ -335,6 +356,65 @@ interface RuleDao {
 
     @Query("SELECT `key` FROM dismissed_suggestions")
     suspend fun dismissedKeys(): List<String>
+}
+
+/** Lending and splits: who owes whom, worked out from transactions, splits and manual entries. */
+@Dao
+interface LedgerDao {
+
+    /** Everyone with something outstanding, largest first. */
+    @Query("SELECT * FROM ($BALANCE_SELECT) WHERE balance_paise != 0 ORDER BY ABS(balance_paise) DESC")
+    fun observeBalances(): Flow<List<PersonBalance>>
+
+    @Query("SELECT * FROM ($BALANCE_SELECT) WHERE balance_paise != 0")
+    suspend fun balances(): List<PersonBalance>
+
+    @Query("SELECT * FROM ($BALANCE_SELECT) WHERE payee_id = :payeeId")
+    fun observeBalance(payeeId: Long): Flow<PersonBalance?>
+
+    @Query("SELECT * FROM ($BALANCE_SELECT) WHERE payee_id = :payeeId")
+    suspend fun balance(payeeId: Long): PersonBalance?
+
+    /** The loans and repayments with one person, newest first. */
+    @Query(
+        """$ROW_SELECT AND t.payee_id = :payeeId AND t.kind IN ('LOAN_GIVEN', 'LOAN_REPAID', 'BORROWED', 'REPAID_BY_ME')
+           ORDER BY t.occurred_at DESC""",
+    )
+    fun observeLoanRows(payeeId: Long): Flow<List<TxnRow>>
+
+    @Query(
+        """SELECT s.transaction_id, s.amount_paise, t.occurred_at, p.display_name AS payee_name, t.notes
+           FROM splits s JOIN transactions t ON t.id = s.transaction_id LEFT JOIN payees p ON p.id = t.payee_id
+           WHERE s.payee_id = :payeeId AND t.is_deleted = 0 ORDER BY t.occurred_at DESC""",
+    )
+    fun observeSplitLines(payeeId: Long): Flow<List<SplitLine>>
+
+    @Query("SELECT * FROM ledger_entries WHERE payee_id = :payeeId ORDER BY occurred_at DESC")
+    fun observeEntries(payeeId: Long): Flow<List<LedgerEntryEntity>>
+
+    @Insert
+    suspend fun insertEntry(entry: LedgerEntryEntity): Long
+
+    @Query("DELETE FROM ledger_entries WHERE id = :id")
+    suspend fun deleteEntry(id: Long)
+
+    @Query("SELECT * FROM splits WHERE transaction_id = :transactionId ORDER BY id")
+    suspend fun splitsOf(transactionId: Long): List<SplitEntity>
+
+    @Query("DELETE FROM splits WHERE transaction_id = :transactionId")
+    suspend fun deleteSplitsOf(transactionId: Long)
+
+    @Insert
+    suspend fun insertSplit(split: SplitEntity): Long
+
+    @Query("UPDATE transactions SET split_paise = :splitPaise, updated_at = :now WHERE id = :transactionId")
+    suspend fun setSplitTotal(transactionId: Long, splitPaise: Long, now: Long)
+
+    @Query("UPDATE splits SET payee_id = :toPayeeId WHERE payee_id = :fromPayeeId")
+    suspend fun moveSplits(fromPayeeId: Long, toPayeeId: Long)
+
+    @Query("UPDATE ledger_entries SET payee_id = :toPayeeId WHERE payee_id = :fromPayeeId")
+    suspend fun moveEntries(fromPayeeId: Long, toPayeeId: Long)
 }
 
 @Dao

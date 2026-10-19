@@ -89,6 +89,9 @@ class RulesRepository(private val db: FinClaveDatabase, private val onChange: Ch
         val now = System.currentTimeMillis()
         transactions.movePayee(sourceId, targetId, now)
         payees.moveAliases(sourceId, targetId)
+        // What they owe, or are owed, moves with them.
+        db.ledgerDao().moveSplits(sourceId, targetId)
+        db.ledgerDao().moveEntries(sourceId, targetId)
         payees.setDefaults(targetId, target.defaultCategoryId ?: source.defaultCategoryId, target.defaultKind ?: source.defaultKind)
         if (target.group == null && source.group != null) payees.setGroup(targetId, source.group)
         payees.delete(sourceId)

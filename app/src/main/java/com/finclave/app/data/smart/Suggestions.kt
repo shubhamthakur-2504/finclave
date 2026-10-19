@@ -21,6 +21,8 @@ object KindRules {
     fun forDirection(kind: TxnKind?, direction: Direction): TxnKind? = when (kind) {
         null, TxnKind.SPEND, TxnKind.INCOME -> null
         TxnKind.LOAN_GIVEN, TxnKind.LOAN_REPAID -> if (direction == Direction.DEBIT) TxnKind.LOAN_GIVEN else TxnKind.LOAN_REPAID
+        // Borrowing mirrors lending: money in from them is borrowed, money out to them pays it back.
+        TxnKind.BORROWED, TxnKind.REPAID_BY_ME -> if (direction == Direction.CREDIT) TxnKind.BORROWED else TxnKind.REPAID_BY_ME
         TxnKind.GIFT, TxnKind.TRANSFER, TxnKind.REVERSED -> kind
         TxnKind.INVESTMENT -> kind.takeIf { direction == Direction.DEBIT }
         TxnKind.REFUND -> kind.takeIf { direction == Direction.CREDIT }
@@ -30,6 +32,7 @@ object KindRules {
     fun toStored(kind: TxnKind): TxnKind? = when (kind) {
         TxnKind.SPEND, TxnKind.INCOME -> null
         TxnKind.LOAN_REPAID -> TxnKind.LOAN_GIVEN
+        TxnKind.BORROWED -> TxnKind.REPAID_BY_ME
         else -> kind
     }
 }

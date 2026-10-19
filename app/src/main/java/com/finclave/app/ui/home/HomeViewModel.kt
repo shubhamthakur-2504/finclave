@@ -11,6 +11,8 @@ import com.finclave.app.data.Repository
 import com.finclave.app.data.Timestamps
 import com.finclave.app.data.Totals
 import com.finclave.app.data.smart.InboxRepository
+import com.finclave.app.data.ledger.LedgerRepository
+import com.finclave.app.data.ledger.LendingTotals
 import com.finclave.app.data.db.CategoryEntity
 import com.finclave.app.data.db.TxnRow
 import com.finclave.parsers.Direction
@@ -49,7 +51,11 @@ data class HomeState(
 )
 
 @OptIn(ExperimentalCoroutinesApi::class, kotlinx.coroutines.FlowPreview::class)
-class HomeViewModel(private val repository: Repository, inbox: InboxRepository) : ViewModel() {
+class HomeViewModel(private val repository: Repository, inbox: InboxRepository, ledger: LedgerRepository) : ViewModel() {
+
+    /** Owed to the user and owed by them, across everyone. */
+    val lending: StateFlow<LendingTotals> =
+        ledger.observeTotals().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LendingTotals(0, 0))
 
     private val month = MutableStateFlow(YearMonth.now())
     private val searching = MutableStateFlow(false)
@@ -134,7 +140,7 @@ class HomeViewModel(private val repository: Repository, inbox: InboxRepository) 
         val Factory = viewModelFactory {
             initializer {
                 val container = (this[APPLICATION_KEY] as FinClaveApp).container
-                HomeViewModel(container.repository, container.inbox)
+                HomeViewModel(container.repository, container.inbox, container.ledger)
             }
         }
     }
