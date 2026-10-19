@@ -15,8 +15,8 @@ android {
         applicationId = "com.finclave.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.4.1"
+        versionCode = 8
+        versionName = "0.4.2"
 
         // Phones are arm64; x86_64 is for the emulator. Dropping 32-bit halves the native
         // weight of SQLCipher and the OCR model.

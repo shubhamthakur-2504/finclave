@@ -386,3 +386,33 @@ class SmsSendersTest {
         assertFalse(com.finclave.parsers.text.SmsSenders.isCardAlert("A/c XX7272 debited by Rs. 1.00"))
     }
 }
+
+class BankSenderTest {
+
+    private fun trusted(sender: String?) = com.finclave.parsers.text.SmsSenders.isBankSender(sender)
+
+    @Test
+    fun realBankSendersAreTrusted() {
+        assertTrue(trusted("AD-CENTBK-T"))
+        assertTrue(trusted("JM-CENTBK-S"))
+        assertTrue(trusted("AX-SBIINB"))
+        assertTrue(trusted("CENTBK"))
+        assertTrue(trusted("CENTBK-S"))
+        assertTrue(trusted("Central Bank of India"))
+        assertTrue(trusted("State Bank of India"))
+        assertTrue(trusted("56767"))
+    }
+
+    @Test
+    fun anyoneElseIsNotEvenWithABankLikeMessage() {
+        assertFalse(trusted("+91 78877 14831"))
+        assertFalse(trusted("7887714831"))
+        assertFalse(trusted("Papa"))
+        assertFalse(trusted("You"))
+        assertFalse(trusted("RAHUL"))
+        assertFalse(trusted("Bobby"))
+        assertFalse(trusted("Central Bank Fraud Team 9876543210"))
+        assertFalse(trusted(null))
+        assertFalse(trusted(""))
+    }
+}

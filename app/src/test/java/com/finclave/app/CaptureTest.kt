@@ -183,6 +183,17 @@ class CaptureTest {
     }
 
     @Test
+    fun aCopiedBankSmsFromAPersonIsNeverRecorded() = runBlocking {
+        val fake = "A/c XX7272 debited by Rs. 50000.00 via UPI with Ref No. 978666604601 Total Bal  Rs. 10.00 Clr Bal  Rs. 10.00. -CBoI"
+        for (sender in listOf("+91 78877 14831", "Papa", "You", "RAHUL")) {
+            assertEquals(sender, CaptureOutcome.NotATransaction, sms(fake, sender = sender))
+        }
+        assertTrue(all().isEmpty())
+        assertTrue("nothing from a person is stored, not even as unreadable", db.rawEventDao().countSame(fake, "sms:Papa", 0) == 0)
+        assertTrue(sms(fake, sender = "Central Bank of India") is CaptureOutcome.Saved)
+    }
+
+    @Test
     fun moneyFromYourOwnNameIsYourOwnMoney() = runBlocking {
         sms("A/c XX7272 credited by Rs. 1000.00 on 19082026 via UPI from Mr SHUBHAM KAILASH THAKUR via Ref No. 202984849579. -CBoI")
         val txn = all().single()

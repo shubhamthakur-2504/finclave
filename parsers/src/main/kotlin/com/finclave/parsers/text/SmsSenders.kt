@@ -43,10 +43,46 @@ object SmsSenders {
     )
 
     private val PHONE_NUMBER = Regex("""^\+?[\d\s()-]{7,}$""")
+
+    /** A DLT header as phones show it: "AD-CENTBK-T", "JM-SBIINB", "VM-HDFCBK". */
+    private val DLT_HEADER = Regex("""^[A-Z0-9]{2}-[A-Z0-9]{3,10}(?:-[A-Z])?$""", RegexOption.IGNORE_CASE)
+
+    private val LONG_DIGITS = Regex("""\d{7,}""")
+
+    /** Operator short codes some banks send from. A person's number is never this short. */
+    private val SHORT_CODE = Regex("""^\d{5,6}$""")
+
+    /** Names a phone shows for a verified business sender. */
+    private val BANK_DISPLAY_NAMES = (HEADERS.map { it.second } + listOf("SBI", "SBI Card", "CBoI", "Central Bank", "YONO SBI"))
+        .map { normalize(it) }
+        .toSet()
     private val CARD = Regex("""(?i)credit card|\bcard\s*(?:no\.?|ending|xx)|\bcard\s+[xX*]+\d""")
 
     /** True for a person's number: their texts are never bank alerts. */
     fun isPhoneNumber(sender: String?): Boolean = sender != null && PHONE_NUMBER.matches(sender.trim())
+
+    /**
+     * True only for senders a bank can send from and a person can't: a registered DLT header,
+     * an operator short code, or a phone's verified business name for a bank.
+     *
+     * This is an allow-list on purpose. Anyone can text a perfect copy of a bank SMS from their
+     * own phone, and it arrives under their number or their contact name ("Papa", "Rahul"); none
+     * of those may ever become a transaction.
+     */
+    fun isBankSender(sender: String?): Boolean {
+        val trimmed = sender?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+        if (isPhoneNumber(trimmed)) return false
+        if (SHORT_CODE.matches(trimmed)) return true
+        // Anything carrying a phone number ("Bank Help 98765...") is a person, whatever else it says.
+        if (LONG_DIGITS.containsMatchIn(trimmed)) return false
+        if (DLT_HEADER.matches(trimmed)) return true
+        // A header shown some other way ("CENTBK", "CENTBK-S"): capitals only, and a known bank's code.
+        // Contact names are written in mixed case ("Bobby"), so they don't get here.
+        if (trimmed == trimmed.uppercase() && HEADERS.any { it.first.containsMatchIn(trimmed.replace(Regex("""[^A-Z0-9]"""), "")) }) return true
+        return normalize(trimmed) in BANK_DISPLAY_NAMES
+    }
+
+    private fun normalize(name: String): String = name.lowercase().replace(Regex("""[^a-z0-9]"""), "")
 
     /** The bank behind a message, from its sender or its sign-off; null when neither says. */
     fun bankOf(sender: String?, text: String): String? {

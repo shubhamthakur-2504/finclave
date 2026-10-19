@@ -78,8 +78,9 @@ class CaptureProcessor(
     suspend fun onMessage(source: CaptureSource, sender: String?, text: String, at: Long): CaptureOutcome = mutex.withLock {
         val clean = text.replace(' ', ' ').trim()
         if (clean.isEmpty()) return CaptureOutcome.NotATransaction
-        // A person's texts are never bank alerts, however much they talk about money.
-        if (source == CaptureSource.SMS && SmsSenders.isPhoneNumber(sender)) return CaptureOutcome.NotATransaction
+        // Only a real bank sender counts. Anyone can text a perfect copy of a bank SMS; it arrives under
+        // their number or contact name and must never become a transaction. Such texts aren't stored either.
+        if (source == CaptureSource.SMS && !SmsSenders.isBankSender(sender)) return CaptureOutcome.NotATransaction
 
         val origin = "${source.prefix}:${sender?.trim().orEmpty()}"
         if (rawEvents.countSame(clean, origin, at - REPOST_WINDOW_MILLIS) > 0) return CaptureOutcome.AlreadySeen
