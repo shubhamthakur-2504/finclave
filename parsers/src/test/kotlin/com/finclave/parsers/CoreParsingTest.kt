@@ -411,6 +411,8 @@ class BankSenderTest {
         assertFalse(trusted("You"))
         assertFalse(trusted("RAHUL"))
         assertFalse(trusted("Bobby"))
+        assertFalse("promotional", trusted("AD-CENTBK-P"))
+        assertFalse("promotional", trusted("CENTBK-P"))
         assertFalse(trusted("Central Bank Fraud Team 9876543210"))
         assertFalse(trusted(null))
         assertFalse(trusted(""))

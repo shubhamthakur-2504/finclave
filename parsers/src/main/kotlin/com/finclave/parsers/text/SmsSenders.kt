@@ -48,6 +48,7 @@ object SmsSenders {
     private val DLT_HEADER = Regex("""^[A-Z0-9]{2}-[A-Z0-9]{3,10}(?:-[A-Z])?$""", RegexOption.IGNORE_CASE)
 
     private val LONG_DIGITS = Regex("""\d{7,}""")
+    private val PROMOTIONAL_SUFFIX = Regex("""-\s*P$""", RegexOption.IGNORE_CASE)
 
     /** Operator short codes some banks send from. A person's number is never this short. */
     private val SHORT_CODE = Regex("""^\d{5,6}$""")
@@ -75,6 +76,9 @@ object SmsSenders {
         if (SHORT_CODE.matches(trimmed)) return true
         // Anything carrying a phone number ("Bank Help 98765...") is a person, whatever else it says.
         if (LONG_DIGITS.containsMatchIn(trimmed)) return false
+        // Since May 2025 operators mark each header with its message type: -T transactional, -S service,
+        // -P promotional, -G government. Debit and credit alerts are never promotional.
+        if (PROMOTIONAL_SUFFIX.containsMatchIn(trimmed)) return false
         if (DLT_HEADER.matches(trimmed)) return true
         // A header shown some other way ("CENTBK", "CENTBK-S"): capitals only, and a known bank's code.
         // Contact names are written in mixed case ("Bobby"), so they don't get here.
