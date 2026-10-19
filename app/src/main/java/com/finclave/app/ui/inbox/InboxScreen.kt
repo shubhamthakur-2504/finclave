@@ -64,6 +64,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.finclave.app.FinClaveApp
 import com.finclave.app.data.Repository
 import com.finclave.app.data.Timestamps
+import com.finclave.app.capture.CaptureProcessor
+import com.finclave.app.data.db.AccountType
 import com.finclave.app.data.db.CategoryEntity
 import com.finclave.app.data.db.PayeeEntity
 import com.finclave.app.data.db.PayeeType
@@ -89,12 +91,17 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-class InboxViewModel(private val inbox: InboxRepository, private val repository: Repository) : ViewModel() {
+class InboxViewModel(
+    private val inbox: InboxRepository,
+    private val repository: Repository,
+    private val capture: CaptureProcessor,
+) : ViewModel() {
 
     val state: StateFlow<Inbox?> = inbox.observe().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val categories = repository.observeCategories().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun confirmTransfer(card: InboxCard.Transfer) = launch { inbox.confirmTransfer(card) }
+    fun answerAccount(card: InboxCard.AccountQuestion, mine: Boolean) = launch { capture.answerAccount(card.account.id, mine) }
     fun cardBill(card: InboxCard.CardBill) = launch { inbox.markCardBillAsTransfer(card) }
     fun confirmPayee(card: InboxCard.PayeeGuess) = launch { inbox.confirmPayee(card) }
     fun confirmSeriesPayee(card: InboxCard.SeriesPayee) = launch { inbox.confirmSeriesPayee(card) }
@@ -117,7 +124,7 @@ class InboxViewModel(private val inbox: InboxRepository, private val repository:
         val Factory = viewModelFactory {
             initializer {
                 val container = (this[APPLICATION_KEY] as FinClaveApp).container
-                InboxViewModel(container.inbox, container.repository)
+                InboxViewModel(container.inbox, container.repository, container.capture)
             }
         }
     }
@@ -177,6 +184,7 @@ fun InboxScreen(onBack: () -> Unit, onOpen: (Long) -> Unit, viewModel: InboxView
                 items(current.cards, key = { it.key }) { card ->
                     val modifier = Modifier.animateItem()
                     when (card) {
+                        is InboxCard.AccountQuestion -> AccountQuestionCard(card, viewModel, modifier)
                         is InboxCard.Transfer -> TransferCard(card, viewModel, onOpen, modifier)
                         is InboxCard.CardBill -> CardBillCard(card, viewModel, onOpen, modifier)
                         is InboxCard.PayeeGuess -> PayeeGuessCard(card, viewModel, onOpen, modifier)
@@ -299,6 +307,24 @@ private fun YesNo(yes: String, no: String, onYes: () -> Unit, onNo: () -> Unit) 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(onClick = onYes) { Text(yes) }
         OutlinedButton(onClick = onNo) { Text(no) }
+    }
+}
+
+@Composable
+private fun AccountQuestionCard(card: InboxCard.AccountQuestion, viewModel: InboxViewModel, modifier: Modifier) {
+    val account = card.account
+    val what = if (account.type == AccountType.CREDIT_CARD) "card" else "account"
+    InboxCardShell(modifier) {
+        Question("Is ${account.name} your $what?")
+        Text(
+            "${card.messageCount} message${if (card.messageCount == 1) "" else "s"} from " +
+                "${account.bankName ?: "a bank"} about $what ending ${account.last4}, latest ${dayHeader(Timestamps.dateOf(card.lastAt))}. " +
+                "Your phone number may get messages for someone else's $what too (a parent's, say). Only your own are recorded; " +
+                "if it isn't yours, these messages are deleted and later ones are ignored.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        YesNo("Yes, mine", "Not mine", onYes = { viewModel.answerAccount(card, true) }, onNo = { viewModel.answerAccount(card, false) })
     }
 }
 

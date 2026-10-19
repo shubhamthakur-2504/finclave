@@ -84,6 +84,30 @@ class MigrationTest {
         }
     }
 
+    @Test
+    fun version3To4MarksExistingAccountsAsMine() {
+        helper.createDatabase(DB, 3).apply {
+            execSQL("INSERT INTO accounts (id, name, type, last4, created_at) VALUES (1, 'Central Bank', 'BANK', '7272', 0)")
+            execSQL("INSERT INTO accounts (id, name, type, created_at) VALUES (2, 'Cash', 'CASH', 0)")
+            execSQL(
+                "INSERT INTO raw_events (source, origin, received_at, raw_text, parse_status, parser_version) " +
+                    "VALUES ('STATEMENT', 'x.csv', 0, 'row', 'PARSED', 2)",
+            )
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(DB, 4, true, *Migrations.ALL)
+
+        db.query("SELECT ownership FROM accounts ORDER BY id").use { c ->
+            val ownership = buildList { while (c.moveToNext()) add(c.getString(0)) }
+            assertEquals(listOf("MINE", "MINE"), ownership)
+        }
+        db.query("SELECT held_account_id FROM raw_events").use { c ->
+            c.moveToFirst()
+            assertEquals(true, c.isNull(0))
+        }
+    }
+
     private companion object {
         const val DB = "migration-test.db"
     }

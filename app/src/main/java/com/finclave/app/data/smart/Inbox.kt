@@ -3,6 +3,8 @@ package com.finclave.app.data.smart
 import androidx.room.withTransaction
 import com.finclave.app.data.ChangeListener
 import com.finclave.app.data.Totals
+import com.finclave.app.data.db.AccountEntity
+import com.finclave.app.data.db.AccountOwnership
 import com.finclave.app.data.db.CategoryEntity
 import com.finclave.app.data.db.CategoryType
 import com.finclave.app.data.db.DismissedSuggestionEntity
@@ -26,6 +28,19 @@ sealed interface InboxCard {
     /** Stable across rebuilds: the list key, and what a "no" is remembered under. */
     val key: String
     val transactionIds: List<Long>
+
+    /**
+     * Messages arrived for an account the user hasn't said is theirs (a parent's account linked
+     * to the same phone number). Nothing is recorded for it until they answer.
+     */
+    data class AccountQuestion(
+        override val key: String,
+        val account: AccountEntity,
+        val messageCount: Int,
+        val lastAt: Long,
+    ) : InboxCard {
+        override val transactionIds get() = emptyList<Long>()
+    }
 
     /** The same amount left one account and reached another: a transfer between your own accounts? */
     data class Transfer(override val key: String, val debit: TxnRow, val credit: TxnRow) : InboxCard {
@@ -104,8 +119,9 @@ class InboxRepository(private val db: FinClaveDatabase, private val onChange: Ch
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observe(): Flow<Inbox> =
-        combine(transactions.observeUnreviewed(), categories.observeAll()) { rows, all -> rows to all }
-            .mapLatest { (rows, all) -> build(rows, all) }
+        combine(transactions.observeUnreviewed(), categories.observeAll(), db.rawEventDao().observeHeldSummaries()) { rows, all, _ ->
+            rows to all
+        }.mapLatest { (rows, all) -> build(rows, all) }
 
     suspend fun build(unreviewed: List<TxnRow>, allCategories: List<CategoryEntity>): Inbox {
         val now = System.currentTimeMillis()
@@ -116,10 +132,19 @@ class InboxRepository(private val db: FinClaveDatabase, private val onChange: Ch
         val recurrences = Suggestions.recurrences(history.filter { it.occurredAt >= now - RECURRENCE_MILLIS })
         val guessPayees = HashMap<Long, PayeeEntity?>()
         val allSeries = Suggestions.series(transactions.seriesRows(now - HISTORY_MILLIS))
+        val heldSummaries = db.rawEventDao().heldSummaries()
+        val heldAccounts = heldSummaries.mapNotNull { db.accountDao().getById(it.accountId) }.associateBy { it.id }
 
         return withContext(Dispatchers.Default) {
             val cards = ArrayList<InboxCard>()
             val used = HashSet<Long>()
+
+            // Whose account is it: asked first, since nothing from it is recorded until answered.
+            for (summary in heldSummaries) {
+                val account = heldAccounts[summary.accountId] ?: continue
+                if (account.ownership != AccountOwnership.UNKNOWN) continue
+                cards.add(InboxCard.AccountQuestion("account:${account.id}", account, summary.count, summary.lastAt))
+            }
 
             for (pair in pairs) {
                 val key = "transfer:${pair.debitId}:${pair.creditId}"

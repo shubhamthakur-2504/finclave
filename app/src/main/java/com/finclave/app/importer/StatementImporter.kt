@@ -11,6 +11,7 @@ import com.finclave.app.data.Timestamps
 import com.finclave.app.data.db.AccountEntity
 import com.finclave.app.data.db.AccountType
 import com.finclave.app.data.db.Source
+import com.finclave.app.security.Prefs
 import com.finclave.parsers.DedupKeys
 import com.finclave.parsers.Money
 import com.finclave.parsers.ParsedTransaction
@@ -42,6 +43,7 @@ class StatementImporter(
     private val context: Context,
     private val repository: Repository,
     private val ingestor: Ingestor,
+    private val prefs: Prefs? = null,
 ) {
 
     /** Reads and parses the file. Throws [StatementException] with a message fit to show the user. */
@@ -86,6 +88,8 @@ class StatementImporter(
                 accountId = accountId,
             )
         }
+        // The holder's name, so a later SMS "credited ... from <you>" is recognised as your own money.
+        prefs?.addOwnerNames(result.holderNames)
         val summary = ingestor.ingest(candidates)
         val closing = result.closingBalancePaise
         val lastDate = result.transactions.last().date

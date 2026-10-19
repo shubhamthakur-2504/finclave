@@ -18,7 +18,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         RuleEntity::class,
         DismissedSuggestionEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class FinClaveDatabase : RoomDatabase() {
@@ -64,8 +64,8 @@ private object SeedCallback : RoomDatabase.Callback() {
             )
         }
         db.execSQL(
-            "INSERT INTO accounts (name, type, created_at) VALUES (?, ?, ?)",
-            arrayOf<Any>(SeedData.CASH_ACCOUNT_NAME, AccountType.CASH.name, now),
+            "INSERT INTO accounts (name, type, created_at, ownership) VALUES (?, ?, ?, ?)",
+            arrayOf<Any>(SeedData.CASH_ACCOUNT_NAME, AccountType.CASH.name, now, AccountOwnership.MINE.name),
         )
     }
 }

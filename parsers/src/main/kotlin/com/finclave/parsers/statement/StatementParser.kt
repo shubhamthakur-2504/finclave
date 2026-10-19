@@ -24,6 +24,8 @@ data class StatementResult(
     val closingBalancePaise: Long?,
     /** Set when the file is a UPI app's history ("PhonePe") rather than a bank statement. */
     val upiApp: String? = null,
+    /** The account holder's name as the statement prints it, so later messages can tell "from me" apart. */
+    val holderNames: List<String> = emptyList(),
 )
 
 /**
@@ -149,6 +151,7 @@ object StatementParser {
             balanceChecks = checks,
             balanceMismatches = mismatches,
             closingBalancePaise = usable.lastOrNull()?.balancePaise,
+            holderNames = holderNames,
         )
     }
 

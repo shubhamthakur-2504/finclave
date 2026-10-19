@@ -3,6 +3,10 @@ package com.finclave.app
 import android.app.Application
 import android.content.Context
 import androidx.lifecycle.ProcessLifecycleOwner
+import com.finclave.app.capture.CaptureHealthWorker
+import com.finclave.app.capture.CaptureNotifier
+import com.finclave.app.capture.CaptureProcessor
+import com.finclave.app.capture.CaptureSource
 import com.finclave.app.data.Ingestor
 import com.finclave.app.data.Repository
 import com.finclave.app.data.db.FinClaveDatabase
@@ -25,6 +29,7 @@ class FinClaveApp : Application() {
         super.onCreate()
         container = AppContainer(this)
         ProcessLifecycleOwner.get().lifecycle.addObserver(container.appLock)
+        CaptureHealthWorker.schedule(this)
     }
 }
 
@@ -37,11 +42,21 @@ class AppContainer(context: Context) {
     val appLock = AppLock(context, prefs)
     private val widgetRefresher by lazy { WidgetRefresher(context, appScope) }
     val database: FinClaveDatabase by lazy { FinClaveDatabase.open(context) }
-    val ingestor: Ingestor by lazy { Ingestor(database, widgetRefresher) }
+    val ingestor: Ingestor by lazy { Ingestor(database, widgetRefresher) { prefs.ownerNames } }
     val repository: Repository by lazy { Repository(database, ingestor, widgetRefresher) }
-    val statementImporter: StatementImporter by lazy { StatementImporter(context, repository, ingestor) }
+    val statementImporter: StatementImporter by lazy { StatementImporter(context, repository, ingestor, prefs) }
     val inbox: InboxRepository by lazy { InboxRepository(database, widgetRefresher) }
     val rules: RulesRepository by lazy { RulesRepository(database, widgetRefresher) }
+    private val captureNotifier by lazy { CaptureNotifier(context, database, prefs) }
+    val capture: CaptureProcessor by lazy {
+        CaptureProcessor(database, ingestor, widgetRefresher, captureNotifier) { source ->
+            val now = System.currentTimeMillis()
+            when (source) {
+                CaptureSource.SMS -> prefs.bankCaptureAt = now
+                CaptureSource.UPI_APP -> prefs.upiAppCaptureAt = now
+            }
+        }
+    }
 }
 
 val Context.container: AppContainer get() = (applicationContext as FinClaveApp).container

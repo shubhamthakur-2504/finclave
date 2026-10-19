@@ -365,3 +365,24 @@ class FamilyNamesTest {
         assertFalse(PayeeTypes.looksLikeFamily(null))
     }
 }
+
+class SmsSendersTest {
+
+    @Test
+    fun banksAreKnownByHeaderOrSignOff() {
+        assertEquals("Central Bank of India", com.finclave.parsers.text.SmsSenders.bankOf("JM-CENTBK-S", "anything"))
+        assertEquals("State Bank of India", com.finclave.parsers.text.SmsSenders.bankOf("AX-SBIINB", "anything"))
+        assertEquals("SBI Card", com.finclave.parsers.text.SmsSenders.bankOf("VM-SBICRD", "anything"))
+        assertEquals("Central Bank of India", com.finclave.parsers.text.SmsSenders.bankOf("Messages", "A/c XX7272 debited by Rs. 1.00 -CBoI"))
+        assertEquals("State Bank of India", com.finclave.parsers.text.SmsSenders.bankOf(null, "Dear SBI Customer, Rs.10000 withdrawn"))
+        assertNull(com.finclave.parsers.text.SmsSenders.bankOf("Papa", "hello"))
+    }
+
+    @Test
+    fun peopleAndCardsAreTold() {
+        assertTrue(com.finclave.parsers.text.SmsSenders.isPhoneNumber("+91 98765 43210"))
+        assertFalse(com.finclave.parsers.text.SmsSenders.isPhoneNumber("JM-CENTBK-S"))
+        assertTrue(com.finclave.parsers.text.SmsSenders.isCardAlert("OTP for Trxn at ASSPL with your credit card ending 5940"))
+        assertFalse(com.finclave.parsers.text.SmsSenders.isCardAlert("A/c XX7272 debited by Rs. 1.00"))
+    }
+}

@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Phase 1 has no capture permissions at all: data comes in by import, share or typing. -->
+    <!-- No SMS permission: bank SMS are read from the SMS app's notification, through the
+         notification access the user grants by hand in system settings. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- The "₹299 to MyJio · Looks right / Change" notification after each capture. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name=".FinClaveApp"
@@ -93,6 +96,22 @@
                 <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
+
+        <!-- Automatic capture. Reads only SMS apps' and UPI apps' notifications (see CaptureApps). -->
+        <service
+            android:name=".capture.CaptureListenerService"
+            android:exported="true"
+            android:label="@string/capture_listener_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- "Looks right" on a capture notification. -->
+        <receiver
+            android:name=".capture.CaptureActionReceiver"
+            android:exported="false" />
 
     </application>
 

@@ -1,5 +1,8 @@
 package com.finclave.app
 
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.graphics.Color
 import android.os.Bundle
@@ -35,6 +38,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import kotlinx.coroutines.flow.MutableStateFlow
+import com.finclave.app.ui.capture.CaptureScreen
 import com.finclave.app.ui.categories.CategoriesScreen
 import com.finclave.app.ui.editor.EditorScreen
 import com.finclave.app.ui.editor.EditorViewModel
@@ -51,6 +56,24 @@ import com.finclave.app.ui.theme.FinClaveTheme
 /** A FragmentActivity because the system biometric prompt is hosted in a fragment. */
 class MainActivity : FragmentActivity() {
 
+    /** Where a notification asked to go ("editor?id=…", "capture"); consumed once navigated. */
+    private val pendingRoute = MutableStateFlow<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        routeOf(intent)?.let { pendingRoute.value = it }
+    }
+
+    private fun routeOf(intent: Intent?): String? {
+        intent ?: return null
+        val transaction = intent.getLongExtra(EXTRA_OPEN_TRANSACTION, -1)
+        return when {
+            transaction >= 0 -> "editor?${EditorViewModel.ARG_ID}=$transaction"
+            intent.getBooleanExtra(EXTRA_OPEN_CAPTURE, false) -> "capture"
+            else -> null
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -58,6 +81,8 @@ class MainActivity : FragmentActivity() {
         )
         super.onCreate(savedInstanceState)
         val appLock = container.appLock
+
+        if (savedInstanceState == null) pendingRoute.value = routeOf(intent)
 
         // Keep balances out of the recent-apps thumbnail and screenshots, except in debug builds.
         val debuggable = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
@@ -68,17 +93,49 @@ class MainActivity : FragmentActivity() {
                 val locked by appLock.locked.collectAsStateWithLifecycle()
                 Box(Modifier.fillMaxSize()) {
                     // The app stays composed under the lock screen so navigation survives a re-lock.
-                    FinClaveNavHost()
+                    FinClaveNavHost(pendingRoute)
                     if (locked) LockScreen(onUnlock = { appLock.prompt(this@MainActivity) })
                 }
             }
         }
     }
+
+    companion object {
+        private const val EXTRA_OPEN_TRANSACTION = "open_transaction"
+        private const val EXTRA_OPEN_CAPTURE = "open_capture"
+
+        /** Opens the editor on one transaction, from a capture notification. */
+        fun openTransactionIntent(context: Context, transactionId: Long): PendingIntent = PendingIntent.getActivity(
+            context,
+            transactionId.toInt(),
+            Intent(context, MainActivity::class.java)
+                .putExtra(EXTRA_OPEN_TRANSACTION, transactionId)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+
+        /** Opens the automatic capture screen, from a health warning. */
+        fun openCaptureSetupIntent(context: Context): PendingIntent = PendingIntent.getActivity(
+            context,
+            -1,
+            Intent(context, MainActivity::class.java)
+                .putExtra(EXTRA_OPEN_CAPTURE, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+    }
 }
 
 @Composable
-private fun FinClaveNavHost() {
+private fun FinClaveNavHost(pendingRoute: MutableStateFlow<String?>) {
     val nav = rememberNavController()
+    val route by pendingRoute.collectAsStateWithLifecycle()
+    LaunchedEffect(route) {
+        route?.let {
+            nav.navigate(it)
+            pendingRoute.value = null
+        }
+    }
     NavHost(navController = nav, startDestination = "home") {
         composable("home") {
             HomeScreen(
@@ -100,7 +157,8 @@ private fun FinClaveNavHost() {
         }
         composable("import") { ImportScreen(onDone = { nav.popBackStack() }) }
         composable("categories") { CategoriesScreen(onBack = { nav.popBackStack() }) }
-        composable("settings") { SettingsScreen(onBack = { nav.popBackStack() }) }
+        composable("settings") { SettingsScreen(onBack = { nav.popBackStack() }, onCapture = { nav.navigate("capture") }) }
+        composable("capture") { CaptureScreen(onBack = { nav.popBackStack() }) }
         composable("inbox") {
             InboxScreen(onBack = { nav.popBackStack() }, onOpen = { id -> nav.navigate("editor?${EditorViewModel.ARG_ID}=$id") })
         }

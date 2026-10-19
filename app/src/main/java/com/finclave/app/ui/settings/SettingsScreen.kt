@@ -97,7 +97,7 @@ class SettingsViewModel(private val repository: Repository, private val appLock:
 private data class AccountDialog(val account: AccountEntity?)
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory)) {
+fun SettingsScreen(onBack: () -> Unit, onCapture: () -> Unit, viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory)) {
     val accounts by viewModel.accounts.collectAsStateWithLifecycle()
     var dialog by remember { mutableStateOf<AccountDialog?>(null) }
 
@@ -141,6 +141,17 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = viewModel(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             )
+
+            HorizontalDivider(Modifier.padding(vertical = 12.dp))
+            SectionTitle("Automatic capture")
+            Column(Modifier.fillMaxWidth().clickable(onClick = onCapture).padding(horizontal = 16.dp, vertical = 10.dp)) {
+                Text("Record bank SMS and UPI payments automatically", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    "Set up, check it's working, and choose which accounts are yours.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
 
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
             QuickCaptureSection()

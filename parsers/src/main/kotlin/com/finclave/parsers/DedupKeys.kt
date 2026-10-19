@@ -38,6 +38,14 @@ object DedupKeys {
         }
     }
 
+    /**
+     * The key for one transaction seen on its own (a bank SMS, a UPI app notification). It is the
+     * same key its statement row gets later: the network reference when there is one, otherwise
+     * date, amount and running balance, which a bank SMS usually states.
+     */
+    fun forSingle(accountKey: String, txn: ParsedTransaction): String =
+        if (hasNetworkReference(txn)) forReference(txn.refNo!!, txn.direction) else contentKey(accountKey, txn)
+
     private fun contentKey(accountKey: String, txn: ParsedTransaction): String {
         val shared = "st:$accountKey:${txn.date}:${txn.direction.name.first()}:${txn.amountPaise}"
         // The running balance pins a row down better than its wording, which differs between export formats.

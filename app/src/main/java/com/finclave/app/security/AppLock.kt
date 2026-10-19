@@ -21,8 +21,65 @@ class Prefs(context: Context) {
         get() = prefs.getBoolean(KEY_APP_LOCK, true)
         set(value) = prefs.edit().putBoolean(KEY_APP_LOCK, value).apply()
 
+    /** The user's own name as their bank statements print it; money "from" it is their own money. */
+    val ownerNames: Set<String>
+        get() = prefs.getStringSet(KEY_OWNER_NAMES, emptySet()).orEmpty()
+
+    fun addOwnerNames(names: Collection<String>) {
+        val cleaned = names.map { it.trim() }.filter { it.isNotEmpty() }
+        if (cleaned.isEmpty()) return
+        prefs.edit().putStringSet(KEY_OWNER_NAMES, ownerNames + cleaned).apply()
+    }
+
+    // ---- automatic capture: what was last seen, for the health check (times only, never content)
+
+    var listenerConnectedAt: Long
+        get() = prefs.getLong(KEY_LISTENER_CONNECTED, 0)
+        set(value) = prefs.edit().putLong(KEY_LISTENER_CONNECTED, value).apply()
+
+    /** Any notification from the SMS app: proves the pipe works even on days with no bank SMS. */
+    var smsAppSeenAt: Long
+        get() = prefs.getLong(KEY_SMS_APP_SEEN, 0)
+        set(value) = prefs.edit().putLong(KEY_SMS_APP_SEEN, value).apply()
+
+    var bankCaptureAt: Long
+        get() = prefs.getLong(KEY_BANK_CAPTURE, 0)
+        set(value) = prefs.edit().putLong(KEY_BANK_CAPTURE, value).apply()
+
+    var upiAppCaptureAt: Long
+        get() = prefs.getLong(KEY_UPI_CAPTURE, 0)
+        set(value) = prefs.edit().putLong(KEY_UPI_CAPTURE, value).apply()
+
+    /** Post a "₹299 → MyJio ✓ / Change" notification after each capture. */
+    var notifyOnCapture: Boolean
+        get() = prefs.getBoolean(KEY_NOTIFY_CAPTURE, true)
+        set(value) = prefs.edit().putBoolean(KEY_NOTIFY_CAPTURE, value).apply()
+
+    /** The word in a test SMS the user sends themselves; seeing it proves capture works. */
+    var selfTestToken: String?
+        get() = prefs.getString(KEY_TEST_TOKEN, null)
+        set(value) = prefs.edit().putString(KEY_TEST_TOKEN, value).apply()
+
+    var selfTestPassedAt: Long
+        get() = prefs.getLong(KEY_TEST_PASSED, 0)
+        set(value) = prefs.edit().putLong(KEY_TEST_PASSED, value).apply()
+
+    /** The last time the health check warned, so it warns at most once a day. */
+    var healthWarnedAt: Long
+        get() = prefs.getLong(KEY_HEALTH_WARNED, 0)
+        set(value) = prefs.edit().putLong(KEY_HEALTH_WARNED, value).apply()
+
     private companion object {
         const val KEY_APP_LOCK = "app_lock_enabled"
+        const val KEY_OWNER_NAMES = "owner_names"
+        const val KEY_LISTENER_CONNECTED = "capture_listener_connected_at"
+        const val KEY_SMS_APP_SEEN = "capture_sms_app_seen_at"
+        const val KEY_BANK_CAPTURE = "capture_bank_at"
+        const val KEY_UPI_CAPTURE = "capture_upi_app_at"
+        const val KEY_NOTIFY_CAPTURE = "capture_notify"
+        const val KEY_TEST_TOKEN = "capture_test_token"
+        const val KEY_TEST_PASSED = "capture_test_passed_at"
+        const val KEY_HEALTH_WARNED = "capture_health_warned_at"
     }
 }
 

@@ -36,7 +36,7 @@ class CashInHandTest {
     @Before
     fun setUp() {
         db = FinClaveDatabase.inMemory(ApplicationProvider.getApplicationContext())
-        ingestor = Ingestor(db) { changes++ }
+        ingestor = Ingestor(db, onChange = { changes++ })
         repository = Repository(db, ingestor) { changes++ }
     }
 

@@ -61,7 +61,12 @@ data class IngestSummary(
  * Ingesting the same thing twice changes nothing; a second sighting from another source only
  * fills in what the first one was missing.
  */
-class Ingestor(private val db: FinClaveDatabase, private val onChange: ChangeListener = ChangeListener {}) {
+class Ingestor(
+    private val db: FinClaveDatabase,
+    private val onChange: ChangeListener = ChangeListener {},
+    /** The user's own name(s): a payment "from" or "to" them is their own money moving. */
+    private val ownerNames: () -> Set<String> = { emptySet() },
+) {
 
     private val transactions = db.transactionDao()
     private val payees = db.payeeDao()
@@ -79,7 +84,15 @@ class Ingestor(private val db: FinClaveDatabase, private val onChange: ChangeLis
         val interestId = categories.findByName(SeedData.INTEREST)?.id
         val rules = db.ruleDao().getAll()
 
-        for (candidate in candidates) {
+        val owners = ownerNames()
+        for (original in candidates) {
+            // "Credited ... from Mr SHUBHAM KAILASH THAKUR": the user's own money from another account.
+            val fromSelf = original.parsed.payeeName?.let { name -> owners.any { Names.isSamePerson(name, it) } } == true
+            val candidate = if (fromSelf) {
+                original.copy(parsed = original.parsed.copy(payeeName = null), kind = original.kind ?: TxnKind.TRANSFER)
+            } else {
+                original
+            }
             val parsed = candidate.parsed
             val existing = transactions.findByDedupKey(candidate.dedupKey)
             // The same payment already has a payee: this source's name for it is another spelling of

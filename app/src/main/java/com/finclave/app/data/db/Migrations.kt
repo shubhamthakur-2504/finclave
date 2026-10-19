@@ -57,5 +57,16 @@ object Migrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+    /**
+     * Phase 4: account ownership (mine / not mine / not yet asked) and messages held for an
+     * account until the user answers. Every existing account was set up by the user: mine.
+     */
+    val MIGRATION_3_4 = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `accounts` ADD COLUMN `ownership` TEXT NOT NULL DEFAULT 'MINE'")
+            db.execSQL("ALTER TABLE `raw_events` ADD COLUMN `held_account_id` INTEGER")
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
 }

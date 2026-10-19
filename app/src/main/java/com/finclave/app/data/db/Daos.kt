@@ -109,6 +109,16 @@ interface TransactionDao {
     @Query("UPDATE transactions SET payee_id = :payeeId, updated_at = :now WHERE id = :id")
     suspend fun setPayee(id: Long, payeeId: Long, now: Long)
 
+    /** Transactions of [amountPaise] in [direction] between [from] and [to], closest to [at] first. */
+    @Query(
+        """SELECT * FROM transactions WHERE is_deleted = 0 AND amount_paise = :amountPaise AND direction = :direction
+           AND occurred_at BETWEEN :from AND :to ORDER BY ABS(occurred_at - :at) LIMIT 5""",
+    )
+    suspend fun near(amountPaise: Long, direction: Direction, at: Long, from: Long, to: Long): List<TransactionEntity>
+
+    @Query("UPDATE transactions SET dedup_key = :key WHERE id = :id")
+    suspend fun setDedupKey(id: Long, key: String)
+
     @Query("UPDATE transactions SET payee_id = :payeeId, updated_at = :now WHERE id IN (:ids)")
     suspend fun setPayeeFor(ids: List<Long>, payeeId: Long, now: Long)
 
@@ -286,6 +296,12 @@ interface AccountDao {
     @Query("SELECT * FROM accounts WHERE id = :id")
     suspend fun getById(id: Long): AccountEntity?
 
+    @Query("SELECT * FROM accounts WHERE last4 = :last4 ORDER BY id LIMIT 1")
+    suspend fun findByLast4(last4: String): AccountEntity?
+
+    @Query("UPDATE accounts SET ownership = :ownership WHERE id = :id")
+    suspend fun setOwnership(id: Long, ownership: AccountOwnership)
+
     @Insert
     suspend fun insert(account: AccountEntity): Long
 
@@ -326,4 +342,33 @@ interface RawEventDao {
 
     @Insert
     suspend fun insert(event: RawEventEntity): Long
+
+    /** The same message text from the same sender recently: a notification posted again, not a new SMS. */
+    @Query("SELECT COUNT(*) FROM raw_events WHERE raw_text = :text AND origin = :origin AND received_at >= :since")
+    suspend fun countSame(text: String, origin: String, since: Long): Int
+
+    @Query("SELECT * FROM raw_events WHERE parse_status = 'HELD' AND held_account_id = :accountId ORDER BY received_at")
+    suspend fun held(accountId: Long): List<RawEventEntity>
+
+    @Query(
+        """SELECT held_account_id AS account_id, COUNT(*) AS count, MAX(received_at) AS last_at FROM raw_events
+           WHERE parse_status = 'HELD' AND held_account_id IS NOT NULL GROUP BY held_account_id""",
+    )
+    suspend fun heldSummaries(): List<HeldSummary>
+
+    @Query(
+        """SELECT held_account_id AS account_id, COUNT(*) AS count, MAX(received_at) AS last_at FROM raw_events
+           WHERE parse_status = 'HELD' AND held_account_id IS NOT NULL GROUP BY held_account_id""",
+    )
+    fun observeHeldSummaries(): Flow<List<HeldSummary>>
+
+    @Query("DELETE FROM raw_events WHERE parse_status = 'HELD' AND held_account_id = :accountId")
+    suspend fun deleteHeld(accountId: Long)
+
+    @Query("DELETE FROM raw_events WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    /** What automatic capture has seen lately, for the capture screen. */
+    @Query("SELECT * FROM raw_events WHERE source = :source ORDER BY received_at DESC, id DESC LIMIT :limit")
+    fun observeRecent(source: Source, limit: Int): Flow<List<RawEventEntity>>
 }

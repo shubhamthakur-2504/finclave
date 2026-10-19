@@ -10,4 +10,5 @@
     <string name="widget_keypad_description">Type an amount and tap a category: saved without opening the app.</string>
     <string name="shortcut_add_cash">Add cash</string>
     <string name="shortcut_add_cash_long">Add a cash payment</string>
+    <string name="capture_listener_label">FinClave automatic capture</string>
 </resources>

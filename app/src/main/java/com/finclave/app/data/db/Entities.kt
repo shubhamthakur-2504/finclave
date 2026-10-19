@@ -10,6 +10,13 @@ import com.finclave.parsers.Direction
 
 enum class AccountType { BANK, CREDIT_CARD, CASH, WALLET }
 
+/**
+ * Whose account it is. One phone number often gets SMS for several accounts (a parent's linked
+ * to the same number); only MINE are recorded. An account first seen in a message is UNKNOWN
+ * until the user answers, and its messages wait in raw_events (HELD) until then.
+ */
+enum class AccountOwnership { MINE, NOT_MINE, UNKNOWN }
+
 enum class CategoryType { ESSENTIAL, DISCRETIONARY, BILL, INCOME, BANK_CHARGE, OTHER }
 
 /**
@@ -29,7 +36,8 @@ enum class AliasType { VPA, NAME }
  */
 enum class PayeeType { PERSON, BUSINESS }
 
-enum class ParseStatus { PARSED, FAILED }
+/** HELD: a message for an account the user hasn't yet said is theirs; recorded or deleted once they answer. */
+enum class ParseStatus { PARSED, FAILED, HELD }
 
 @Entity(tableName = "accounts")
 data class AccountEntity(
@@ -41,6 +49,7 @@ data class AccountEntity(
     @ColumnInfo(name = "balance_paise") val balancePaise: Long? = null,
     @ColumnInfo(name = "balance_as_of") val balanceAsOf: Long? = null,
     @ColumnInfo(name = "created_at") val createdAt: Long,
+    @ColumnInfo(defaultValue = "'MINE'") val ownership: AccountOwnership = AccountOwnership.MINE,
 )
 
 @Entity(tableName = "categories")
@@ -204,6 +213,15 @@ data class RawEventEntity(
     @ColumnInfo(name = "parse_status") val parseStatus: ParseStatus,
     @ColumnInfo(name = "parser_version") val parserVersion: Int,
     @ColumnInfo(name = "transaction_id") val transactionId: Long? = null,
+    /** For a HELD message: the account it is waiting on. */
+    @ColumnInfo(name = "held_account_id") val heldAccountId: Long? = null,
+)
+
+/** Messages waiting on one account's "is this yours?" answer. */
+data class HeldSummary(
+    @ColumnInfo(name = "account_id") val accountId: Long,
+    val count: Int,
+    @ColumnInfo(name = "last_at") val lastAt: Long,
 )
 
 /** The slice of a transaction the suggestion engine needs. */
