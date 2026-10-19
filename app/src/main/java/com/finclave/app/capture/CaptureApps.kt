@@ -20,7 +20,8 @@ object CaptureApps {
         "com.android.messaging",
         "com.oneplus.mms",
         "com.microsoft.android.smsorganizer",
-        "com.truecaller",
+        // Not Truecaller: its pop-up rewrites the SMS ("-₹1 UPI transfer from Account 7272") and drops
+        // the reference number. The SMS app still posts the original, which is read instead.
     )
 
     /** UPI apps whose own payment notifications name the payee. */

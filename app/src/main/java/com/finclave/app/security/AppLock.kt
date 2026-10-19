@@ -55,14 +55,20 @@ class Prefs(context: Context) {
         get() = prefs.getBoolean(KEY_NOTIFY_CAPTURE, true)
         set(value) = prefs.edit().putBoolean(KEY_NOTIFY_CAPTURE, value).apply()
 
-    /** The word in a test SMS the user sends themselves; seeing it proves capture works. */
-    var selfTestToken: String?
-        get() = prefs.getString(KEY_TEST_TOKEN, null)
-        set(value) = prefs.edit().putString(KEY_TEST_TOKEN, value).apply()
-
+    /** When the listener last saw FinClave's own test notification. */
     var selfTestPassedAt: Long
         get() = prefs.getLong(KEY_TEST_PASSED, 0)
         set(value) = prefs.edit().putLong(KEY_TEST_PASSED, value).apply()
+
+    /** The first-launch "record payments automatically?" question has been asked. */
+    var captureIntroShown: Boolean
+        get() = prefs.getBoolean(KEY_INTRO_SHOWN, false)
+        set(value) = prefs.edit().putBoolean(KEY_INTRO_SHOWN, value).apply()
+
+    /** "Not now" on the home screen's set-up banner. */
+    var captureBannerSnoozedAt: Long
+        get() = prefs.getLong(KEY_BANNER_SNOOZED, 0)
+        set(value) = prefs.edit().putLong(KEY_BANNER_SNOOZED, value).apply()
 
     /** The last time the health check warned, so it warns at most once a day. */
     var healthWarnedAt: Long
@@ -77,7 +83,8 @@ class Prefs(context: Context) {
         const val KEY_BANK_CAPTURE = "capture_bank_at"
         const val KEY_UPI_CAPTURE = "capture_upi_app_at"
         const val KEY_NOTIFY_CAPTURE = "capture_notify"
-        const val KEY_TEST_TOKEN = "capture_test_token"
+        const val KEY_INTRO_SHOWN = "capture_intro_shown"
+        const val KEY_BANNER_SNOOZED = "capture_banner_snoozed_at"
         const val KEY_TEST_PASSED = "capture_test_passed_at"
         const val KEY_HEALTH_WARNED = "capture_health_warned_at"
     }

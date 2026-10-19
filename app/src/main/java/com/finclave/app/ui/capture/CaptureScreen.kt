@@ -64,6 +64,7 @@ import com.finclave.app.FinClaveApp
 import com.finclave.app.capture.CaptureHealth
 import com.finclave.app.capture.CaptureListenerService
 import com.finclave.app.capture.CaptureProcessor
+import com.finclave.app.capture.CaptureSelfTest
 import com.finclave.app.capture.CaptureStatus
 import com.finclave.app.data.db.AccountEntity
 import com.finclave.app.data.db.AccountOwnership
@@ -78,7 +79,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlin.random.Random
+import kotlinx.coroutines.delay
 
 class CaptureViewModel(
     private val context: Context,
@@ -89,7 +90,8 @@ class CaptureViewModel(
 
     var status by mutableStateOf(CaptureHealth.status(context, prefs))
         private set
-    var testToken by mutableStateOf(prefs.selfTestToken)
+    /** Set while a self-test notification is out; cleared on the next refresh after it passes. */
+    var testStartedAt by mutableStateOf(0L)
         private set
     var notifyOnCapture by mutableStateOf(prefs.notifyOnCapture)
         private set
@@ -102,7 +104,6 @@ class CaptureViewModel(
 
     fun refresh() {
         status = CaptureHealth.status(context, prefs)
-        testToken = prefs.selfTestToken
     }
 
     fun setNotify(on: Boolean) {
@@ -112,12 +113,21 @@ class CaptureViewModel(
 
     fun setMine(account: AccountEntity, mine: Boolean) = viewModelScope.launch { capture.answerAccount(account.id, mine) }
 
-    /** A word to send in a test SMS; the listener clears it when it sees it. */
-    fun startTest(): String {
-        val token = "FinClave test ${Random.nextInt(1000, 9999)}"
-        prefs.selfTestToken = token
-        testToken = token
-        return token
+    /** Posts FinClave's own test notification; the listener marks the test passed when it sees it. */
+    fun startTest(): Boolean {
+        val started = CaptureSelfTest.start(context)
+        if (started) {
+            testStartedAt = System.currentTimeMillis()
+            // The listener reacts within a second or two; look again shortly after.
+            viewModelScope.launch {
+                repeat(5) {
+                    delay(1_000)
+                    refresh()
+                    if (status.testPassedAt >= testStartedAt) return@launch
+                }
+            }
+        }
+        return started
     }
 
     companion object {
@@ -275,23 +285,24 @@ private fun Summary(status: CaptureStatus) {
 
 @Composable
 private fun TestStep(viewModel: CaptureViewModel, status: CaptureStatus) {
-    val context = LocalContext.current
-    val token = viewModel.testToken
-    val passed = status.testPassedAt > 0 && token == null
+    val started = viewModel.testStartedAt
+    val passed = status.testPassedAt > 0 && status.accessGranted
+    val waiting = started > 0 && status.testPassedAt < started
+    var failedToStart by remember { mutableStateOf(false) }
     Step(
-        done = passed,
-        title = "Test it with an SMS to yourself",
+        done = passed && !waiting,
+        title = "Check it's working",
         detail = when {
-            passed -> "Passed ${ago(status.testPassedAt)}: FinClave sees your SMS app's notifications."
-            token != null -> "Waiting for \"$token\". Send it to your own number; this turns green when it arrives."
-            else -> "Sends a short SMS to your own number (normal SMS charges apply) to prove FinClave can see new messages."
+            !status.accessGranted -> "Turn on notification access first."
+            failedToStart -> "Allow FinClave's notifications first: the check works by showing one."
+            waiting -> "Checking… if this doesn't turn green in a few seconds, turn notification access off and on again."
+            passed -> "Working: FinClave sees new notifications (checked ${ago(status.testPassedAt)}). " +
+                "\"Any SMS notification\" below shows the SMS side once your next SMS (an OTP is fine) arrives."
+            else -> "Shows a test notification for a moment and checks that FinClave sees it. No SMS needed."
         },
-        action = if (token != null) "Send again" else "Send test",
+        action = "Check now",
         enabled = status.accessGranted,
-        onAction = {
-            val word = viewModel.startTest()
-            open(context, Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")).putExtra("sms_body", word))
-        },
+        onAction = { failedToStart = !viewModel.startTest() },
     )
 }
 

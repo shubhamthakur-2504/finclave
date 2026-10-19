@@ -147,6 +147,7 @@ private fun FinClaveNavHost(pendingRoute: MutableStateFlow<String?>) {
                 onInbox = { nav.navigate("inbox") },
                 onPayees = { nav.navigate("payees") },
                 onRules = { nav.navigate("rules") },
+                onCaptureSetup = { nav.navigate("capture") },
             )
         }
         composable(

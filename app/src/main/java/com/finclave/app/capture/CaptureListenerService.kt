@@ -34,6 +34,11 @@ class CaptureListenerService : NotificationListenerService() {
     }
 
     private fun handle(sbn: StatusBarNotification) {
+        if (sbn.packageName == packageName && sbn.tag == CaptureSelfTest.TAG) {
+            container.prefs.selfTestPassedAt = System.currentTimeMillis()
+            cancelNotification(sbn.key)
+            return
+        }
         val source = CaptureApps.sourceOf(sbn.packageName) ?: return
         val notification = sbn.notification ?: return
         // A group summary repeats its children ("3 new messages"); the children are read instead.
@@ -45,12 +50,6 @@ class CaptureListenerService : NotificationListenerService() {
         if (messages.isEmpty()) return
         app.appScope.launch {
             for (message in messages) {
-                val token = app.prefs.selfTestToken
-                if (token != null && message.text.contains(token, ignoreCase = true)) {
-                    app.prefs.selfTestPassedAt = System.currentTimeMillis()
-                    app.prefs.selfTestToken = null
-                    continue
-                }
                 try {
                     app.capture.onMessage(source, message.sender, message.text, message.at)
                 } catch (e: Exception) {

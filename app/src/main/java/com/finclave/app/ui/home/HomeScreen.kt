@@ -74,6 +74,7 @@ import com.finclave.app.data.Totals
 import com.finclave.app.quickadd.QuickAddActivity
 import com.finclave.app.data.db.TxnKind
 import com.finclave.app.data.db.PayeeType
+import com.finclave.app.ui.capture.CapturePrompt
 import com.finclave.app.data.db.TxnRow
 import com.finclave.app.ui.common.CategoryAvatar
 import com.finclave.app.ui.common.CategoryPickerSheet
@@ -99,6 +100,7 @@ fun HomeScreen(
     onInbox: () -> Unit,
     onPayees: () -> Unit,
     onRules: () -> Unit,
+    onCaptureSetup: () -> Unit,
     viewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -138,12 +140,16 @@ fun HomeScreen(
     ) { padding ->
         when {
             state.loading -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            !state.hasAnyData -> FirstRun(onImport = onImport, onAdd = onAdd, modifier = Modifier.padding(padding))
+            !state.hasAnyData -> Column(Modifier.fillMaxSize().padding(padding)) {
+                CapturePrompt(onSetUp = onCaptureSetup)
+                FirstRun(onImport = onImport, onAdd = onAdd)
+            }
             else -> LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding),
                 contentPadding = PaddingValues(bottom = 96.dp),
             ) {
                 if (!state.searching) {
+                    item(key = "capture") { CapturePrompt(onSetUp = onCaptureSetup) }
                     item(key = "month") {
                         MonthSummary(state, onPrevious = viewModel::previousMonth, onNext = viewModel::nextMonth)
                     }

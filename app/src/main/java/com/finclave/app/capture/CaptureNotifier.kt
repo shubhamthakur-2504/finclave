@@ -124,3 +124,32 @@ class CaptureActionReceiver : BroadcastReceiver() {
         )
     }
 }
+
+/**
+ * Proves the listener is receiving notifications, without needing an SMS (which a single-SIM
+ * phone can't send itself in a way that notifies): FinClave posts a notification of its own,
+ * and the listener, on seeing it, records the time and removes it.
+ */
+object CaptureSelfTest {
+    const val TAG = "finclave-capture-test"
+    private const val ID = 9_002
+
+    /** False when FinClave isn't allowed to post notifications, so the test can't run. */
+    fun start(context: Context): Boolean {
+        val manager = NotificationManagerCompat.from(context)
+        if (!manager.areNotificationsEnabled()) return false
+        CaptureChannels.ensure(context)
+        val notification = NotificationCompat.Builder(context, CaptureChannels.HEALTH)
+            .setSmallIcon(R.drawable.ic_tile_cash)
+            .setContentTitle("Checking automatic capture…")
+            .setContentText("This disappears as soon as FinClave sees it.")
+            .setTimeoutAfter(60_000)
+            .build()
+        return try {
+            manager.notify(TAG, ID, notification)
+            true
+        } catch (e: SecurityException) {
+            false
+        }
+    }
+}
