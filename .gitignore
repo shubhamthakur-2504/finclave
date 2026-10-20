@@ -17,7 +17,6 @@ gen/
 out/
 build/
 app/build/
-spike/build/
 parsers/build/
 
 # Gradle files
