@@ -11,6 +11,8 @@ import com.finclave.app.data.Repository
 import com.finclave.app.data.Timestamps
 import com.finclave.app.data.Totals
 import com.finclave.app.data.smart.InboxRepository
+import com.finclave.app.data.insights.InsightsRepository
+import com.finclave.app.data.insights.MonthInsights
 import com.finclave.app.data.ledger.LedgerRepository
 import com.finclave.app.data.ledger.LendingTotals
 import com.finclave.app.data.db.CategoryEntity
@@ -51,7 +53,12 @@ data class HomeState(
 )
 
 @OptIn(ExperimentalCoroutinesApi::class, kotlinx.coroutines.FlowPreview::class)
-class HomeViewModel(private val repository: Repository, inbox: InboxRepository, ledger: LedgerRepository) : ViewModel() {
+class HomeViewModel(
+    private val repository: Repository,
+    inbox: InboxRepository,
+    ledger: LedgerRepository,
+    insights: InsightsRepository,
+) : ViewModel() {
 
     /** Owed to the user and owed by them, across everyone. */
     val lending: StateFlow<LendingTotals> =
@@ -68,6 +75,10 @@ class HomeViewModel(private val repository: Repository, inbox: InboxRepository, 
     /** Decisions waiting in the Review Inbox. */
     val reviewCount: StateFlow<Int> =
         inbox.observe().map { it.cards.size }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    /** The shown month against the one before, for the line under the totals. */
+    val monthInsights: StateFlow<MonthInsights?> = month.flatMapLatest { insights.observeMonth(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val cash: StateFlow<CashInHand?> =
         repository.observeCashInHand().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -140,7 +151,7 @@ class HomeViewModel(private val repository: Repository, inbox: InboxRepository, 
         val Factory = viewModelFactory {
             initializer {
                 val container = (this[APPLICATION_KEY] as FinClaveApp).container
-                HomeViewModel(container.repository, container.inbox, container.ledger)
+                HomeViewModel(container.repository, container.inbox, container.ledger, container.insights)
             }
         }
     }

@@ -274,6 +274,22 @@ data class RuleEntity(
     @ColumnInfo(name = "created_at") val createdAt: Long,
 )
 
+/**
+ * A soft monthly limit for one category. Nothing is blocked: the user is told at 80% and again at
+ * 100% of it, once each per month.
+ */
+@Entity(
+    tableName = "budgets",
+    foreignKeys = [
+        ForeignKey(entity = CategoryEntity::class, parentColumns = ["id"], childColumns = ["category_id"], onDelete = ForeignKey.CASCADE),
+    ],
+)
+data class BudgetEntity(
+    @PrimaryKey @ColumnInfo(name = "category_id") val categoryId: Long,
+    @ColumnInfo(name = "monthly_limit_paise") val monthlyLimitPaise: Long,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+)
+
 /** A suggestion the user said no to ("not a transfer", "not Ramesh"), so it is never asked again. */
 @Entity(tableName = "dismissed_suggestions")
 data class DismissedSuggestionEntity(

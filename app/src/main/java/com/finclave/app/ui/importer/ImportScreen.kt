@@ -52,6 +52,10 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.finclave.app.FinClaveApp
 import com.finclave.app.data.IngestSummary
 import com.finclave.app.importer.AccountTarget
+import com.finclave.app.importer.Reconciliation
+import com.finclave.app.data.Timestamps
+import androidx.compose.foundation.clickable
+import kotlinx.coroutines.Job
 import com.finclave.app.importer.StatementImporter
 import com.finclave.app.importer.StatementPreview
 import com.finclave.app.ui.common.dayHeader
@@ -67,7 +71,13 @@ import kotlinx.coroutines.launch
 sealed interface ImportState {
     data object Idle : ImportState
     data object Reading : ImportState
-    data class Preview(val preview: StatementPreview, val target: TargetChoice) : ImportState
+    data class Preview(
+        val preview: StatementPreview,
+        val target: TargetChoice,
+        /** The statement against what's saved for the chosen account; null for a new account or while working it out. */
+        val reconciliation: Reconciliation? = null,
+        val reconciling: Boolean = false,
+    ) : ImportState
     data object Importing : ImportState
     data class Done(val summary: IngestSummary) : ImportState
     data class Failed(val message: String) : ImportState
@@ -81,12 +91,32 @@ class ImportViewModel(private val importer: StatementImporter) : ViewModel() {
     var state by mutableStateOf<ImportState>(ImportState.Idle)
         private set
 
+    private var reconcileJob: Job? = null
+
+    /** Compares the statement with the chosen account, so the user sees what's missing before importing. */
+    private fun reconcile() {
+        val current = state as? ImportState.Preview ?: return
+        reconcileJob?.cancel()
+        val accountId = current.target.existingId
+        if (accountId == null) {
+            state = current.copy(reconciliation = null, reconciling = false)
+            return
+        }
+        state = current.copy(reconciliation = null, reconciling = true)
+        reconcileJob = viewModelScope.launch {
+            val result = runCatching { importer.reconcile(current.preview, accountId) }.getOrNull()
+            val latest = state as? ImportState.Preview ?: return@launch
+            if (latest.target.existingId == accountId) state = latest.copy(reconciliation = result, reconciling = false)
+        }
+    }
+
     fun read(uri: Uri) {
         state = ImportState.Reading
         viewModelScope.launch {
             state = try {
                 val preview = importer.preview(uri)
                 ImportState.Preview(preview, TargetChoice(preview.matchedAccountId, preview.suggestedAccountName))
+                    .also { viewModelScope.launch { reconcile() } }
             } catch (e: StatementException) {
                 ImportState.Failed(e.message ?: "This file couldn't be read.")
             } catch (e: Exception) {
@@ -97,7 +127,9 @@ class ImportViewModel(private val importer: StatementImporter) : ViewModel() {
 
     fun choose(target: TargetChoice) {
         val current = state as? ImportState.Preview ?: return
+        val accountChanged = current.target.existingId != target.existingId
         state = current.copy(target = target)
+        if (accountChanged) reconcile()
     }
 
     fun import() {
@@ -126,7 +158,7 @@ class ImportViewModel(private val importer: StatementImporter) : ViewModel() {
 }
 
 @Composable
-fun ImportScreen(onDone: () -> Unit, viewModel: ImportViewModel = viewModel(factory = ImportViewModel.Factory)) {
+fun ImportScreen(onDone: () -> Unit, onOpen: (Long) -> Unit = {}, viewModel: ImportViewModel = viewModel(factory = ImportViewModel.Factory)) {
     // Bank sites label files inconsistently, so accept anything and let the reader sniff the format.
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(viewModel::read) }
     val pick = { picker.launch(arrayOf("*/*")) }
@@ -150,7 +182,7 @@ fun ImportScreen(onDone: () -> Unit, viewModel: ImportViewModel = viewModel(fact
             when (val state = viewModel.state) {
                 ImportState.Idle -> Intro(onPick = pick)
                 ImportState.Reading, ImportState.Importing -> Busy(if (state == ImportState.Reading) "Reading the statement…" else "Saving transactions…")
-                is ImportState.Preview -> PreviewContent(state, onChoose = viewModel::choose, onImport = viewModel::import, onPickAnother = pick)
+                is ImportState.Preview -> PreviewContent(state, onChoose = viewModel::choose, onImport = viewModel::import, onPickAnother = pick, onOpen = onOpen)
                 is ImportState.Done -> DoneContent(state.summary, onDone = onDone, onAnother = { viewModel.reset(); pick() })
                 is ImportState.Failed -> FailedContent(state.message, onTryAgain = { viewModel.reset(); pick() })
             }
@@ -195,6 +227,7 @@ private fun PreviewContent(
     onChoose: (TargetChoice) -> Unit,
     onImport: () -> Unit,
     onPickAnother: () -> Unit,
+    onOpen: (Long) -> Unit,
 ) {
     val preview = state.preview
     val result = preview.result
@@ -252,6 +285,11 @@ private fun PreviewContent(
         )
     }
 
+    when {
+        state.reconciling -> Busy("Comparing with what's in FinClave…")
+        state.reconciliation != null -> ReconciliationCard(state.reconciliation, onOpen)
+    }
+
     Text("Latest rows", style = MaterialTheme.typography.titleMedium)
     txns.takeLast(5).asReversed().forEach { txn ->
         Row(Modifier.fillMaxWidth()) {
@@ -272,8 +310,108 @@ private fun PreviewContent(
         }
     }
 
-    Button(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Text("Import ${txns.size} transactions") }
+    val missing = state.reconciliation?.missing?.size
+    Button(onClick = onImport, enabled = !state.reconciling, modifier = Modifier.fillMaxWidth()) {
+        Text(
+            when {
+                missing == null -> "Import ${txns.size} transactions"
+                missing > 0 -> "Add the $missing missing transaction${if (missing == 1) "" else "s"}"
+                else -> "Import (nothing new to add)"
+            },
+        )
+    }
     OutlinedButton(onClick = onPickAnother, modifier = Modifier.fillMaxWidth()) { Text("Choose a different file") }
+}
+
+/**
+ * The monthly check that makes automatic capture add up: what the bank recorded that FinClave
+ * never saw, and what FinClave has that the bank doesn't.
+ */
+@Composable
+private fun ReconciliationCard(rec: Reconciliation, onOpen: (Long) -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Compared with FinClave", style = MaterialTheme.typography.titleMedium)
+            if (rec.missing.isEmpty() && rec.extra.isEmpty()) {
+                Text("Everything in this statement is already in FinClave.", color = CreditGreen, style = MaterialTheme.typography.bodyMedium)
+            }
+            val known = rec.alreadySaved + rec.matched.size
+            if (known > 0) Text("$known of ${rec.statementCount} already in FinClave", style = MaterialTheme.typography.bodyMedium)
+            if (rec.matched.isNotEmpty()) {
+                Text(
+                    "${rec.matched.size} of those were captured automatically or shared; the statement fills in their details.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (rec.missing.isNotEmpty()) {
+                Text(
+                    "${rec.missing.size} never captured" + listOfNotNull(
+                        rec.missingOutPaise.takeIf { it > 0 }?.let { "${inr(it)} out" },
+                        rec.missingInPaise.takeIf { it > 0 }?.let { "${inr(it)} in" },
+                    ).joinToString(", ", prefix = ": "),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = AccentAmber,
+                )
+                rec.missing.takeLast(MAX_LISTED).asReversed().forEach { row ->
+                    RowLine(
+                        title = row.parsed.payeeName?.let(Names::display) ?: row.parsed.vpa ?: row.parsed.narration.orEmpty(),
+                        date = row.date,
+                        paise = row.parsed.amountPaise,
+                        credit = row.parsed.direction == Direction.CREDIT,
+                    )
+                }
+                if (rec.missing.size > MAX_LISTED) {
+                    Text("and ${rec.missing.size - MAX_LISTED} more", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (rec.extra.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "${rec.extra.size} in FinClave for these dates aren't in the statement",
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    "Possibly a duplicate, or saved to the wrong account. Tap one to check it.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                rec.extra.take(MAX_LISTED).forEach { txn ->
+                    RowLine(
+                        title = txn.rawPayeeName ?: txn.vpa ?: txn.notes ?: txn.narration ?: "Transaction",
+                        date = Timestamps.dateOf(txn.occurredAt),
+                        paise = txn.amountPaise,
+                        credit = txn.direction == Direction.CREDIT,
+                        onClick = { onOpen(txn.id) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+private const val MAX_LISTED = 8
+
+@Composable
+private fun RowLine(title: String, date: java.time.LocalDate, paise: Long, credit: Boolean, onClick: (() -> Unit)? = null) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+            .padding(vertical = 2.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title.ifBlank { "Transaction" }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+            Text(dayHeader(date), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text(
+            (if (credit) "+" else "") + inr(paise),
+            color = if (credit) CreditGreen else MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
 }
 
 /** The running-balance check is what tells you the importer read the file correctly. */

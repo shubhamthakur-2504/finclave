@@ -19,8 +19,9 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         DismissedSuggestionEntity::class,
         SplitEntity::class,
         LedgerEntryEntity::class,
+        BudgetEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class FinClaveDatabase : RoomDatabase() {
@@ -32,6 +33,7 @@ abstract class FinClaveDatabase : RoomDatabase() {
     abstract fun rawEventDao(): RawEventDao
     abstract fun ruleDao(): RuleDao
     abstract fun ledgerDao(): LedgerDao
+    abstract fun budgetDao(): BudgetDao
 
     companion object {
         private const val FILE_NAME = "finclave.db"

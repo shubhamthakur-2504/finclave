@@ -45,15 +45,36 @@ interface TransactionDao {
     @Query("$ROW_SELECT AND t.occurred_at >= :from AND t.occurred_at < :to ORDER BY t.occurred_at DESC, t.id DESC")
     fun observeRange(from: Long, to: Long): Flow<List<TxnRow>>
 
-    /** [pattern] is a LIKE pattern, e.g. "%ramesh%". Searches every period, newest first. */
+    /**
+     * [pattern] is a LIKE pattern, e.g. "%ramesh%"; [amountPaise] also finds that exact amount
+     * ("40" finds every ₹40), or -1 for none. Searches every period, newest first.
+     */
     @Query(
         """$ROW_SELECT AND (
+            t.amount_paise = :amountPaise OR
             p.display_name LIKE :pattern ESCAPE '\' OR t.raw_payee_name LIKE :pattern ESCAPE '\' OR
             t.narration LIKE :pattern ESCAPE '\' OR t.notes LIKE :pattern ESCAPE '\' OR
             t.vpa LIKE :pattern ESCAPE '\' OR t.ref_no LIKE :pattern ESCAPE '\' OR c.name LIKE :pattern ESCAPE '\'
         ) ORDER BY t.occurred_at DESC, t.id DESC LIMIT :limit""",
     )
-    fun observeSearch(pattern: String, limit: Int): Flow<List<TxnRow>>
+    fun observeSearch(pattern: String, amountPaise: Long, limit: Int): Flow<List<TxnRow>>
+
+    @Query("$ROW_SELECT AND t.occurred_at >= :from AND t.occurred_at < :to ORDER BY t.occurred_at DESC, t.id DESC")
+    suspend fun getRange(from: Long, to: Long): List<TxnRow>
+
+    /** Everything, oldest first, for export. */
+    @Query("$ROW_SELECT ORDER BY t.occurred_at, t.id")
+    suspend fun getAllRows(): List<TxnRow>
+
+    /** One account's transactions in a period (and ones with no account), deleted included, for comparing with its statement. */
+    @Query(
+        """SELECT * FROM transactions WHERE occurred_at >= :from AND occurred_at < :to
+           AND (account_id = :accountId OR account_id IS NULL) ORDER BY occurred_at""",
+    )
+    suspend fun forReconcile(accountId: Long, from: Long, to: Long): List<TransactionEntity>
+
+    @Query("SELECT dedup_key FROM transactions WHERE dedup_key IN (:keys)")
+    suspend fun existingKeys(keys: List<String>): List<String>
 
     @Query("SELECT * FROM transactions WHERE id = :id")
     suspend fun getById(id: Long): TransactionEntity?
@@ -425,6 +446,22 @@ interface LedgerDao {
 
     @Query("UPDATE transactions SET ledger_payee_id = :personId, updated_at = :now WHERE id = :id")
     suspend fun setLedgerPerson(id: Long, personId: Long?, now: Long)
+}
+
+@Dao
+interface BudgetDao {
+
+    @Query("SELECT * FROM budgets")
+    fun observeAll(): Flow<List<BudgetEntity>>
+
+    @Query("SELECT * FROM budgets")
+    suspend fun getAll(): List<BudgetEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(budget: BudgetEntity)
+
+    @Query("DELETE FROM budgets WHERE category_id = :categoryId")
+    suspend fun delete(categoryId: Long)
 }
 
 @Dao

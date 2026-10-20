@@ -75,6 +75,7 @@ import com.finclave.app.quickadd.QuickAddActivity
 import com.finclave.app.data.db.TxnKind
 import com.finclave.app.data.db.PayeeType
 import com.finclave.app.ui.capture.CapturePrompt
+import com.finclave.app.ui.insights.paceText
 import com.finclave.app.data.db.TxnRow
 import com.finclave.app.ui.common.CategoryAvatar
 import com.finclave.app.ui.common.CategoryPickerSheet
@@ -102,6 +103,7 @@ fun HomeScreen(
     onRules: () -> Unit,
     onCaptureSetup: () -> Unit,
     onLending: () -> Unit,
+    onInsights: () -> Unit,
     viewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory),
 ) {
     val lending by viewModel.lending.collectAsStateWithLifecycle()
@@ -109,6 +111,7 @@ fun HomeScreen(
     val categories by viewModel.categories.collectAsStateWithLifecycle()
     val cash by viewModel.cash.collectAsStateWithLifecycle()
     val reviewCount by viewModel.reviewCount.collectAsStateWithLifecycle()
+    val monthInsights by viewModel.monthInsights.collectAsStateWithLifecycle()
     var picking by remember { mutableStateOf<TxnRow?>(null) }
     var counting by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
@@ -127,6 +130,7 @@ fun HomeScreen(
                     onPayees = onPayees,
                     onRules = onRules,
                     onLending = onLending,
+                    onInsights = onInsights,
                     onSettings = onSettings,
                 )
             }
@@ -154,7 +158,13 @@ fun HomeScreen(
                 if (!state.searching) {
                     item(key = "capture") { CapturePrompt(onSetUp = onCaptureSetup) }
                     item(key = "month") {
-                        MonthSummary(state, onPrevious = viewModel::previousMonth, onNext = viewModel::nextMonth)
+                        MonthSummary(
+                            state,
+                            pace = monthInsights?.takeIf { it.month == state.month }?.let(::paceText),
+                            onPrevious = viewModel::previousMonth,
+                            onNext = viewModel::nextMonth,
+                            onInsights = onInsights,
+                        )
                     }
                     item(key = "cash") {
                         CashCard(
@@ -224,6 +234,7 @@ private fun HomeTopBar(
     onPayees: () -> Unit,
     onRules: () -> Unit,
     onLending: () -> Unit,
+    onInsights: () -> Unit,
     onSettings: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -241,6 +252,7 @@ private fun HomeTopBar(
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "More") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("Insights") }, onClick = { menu = false; onInsights() })
                     DropdownMenuItem(text = { Text("Import statement") }, onClick = { menu = false; onImport() })
                     DropdownMenuItem(text = { Text("Payees") }, onClick = { menu = false; onPayees() })
                     DropdownMenuItem(text = { Text("Lending") }, onClick = { menu = false; onLending() })
@@ -282,7 +294,7 @@ private fun SearchBar(query: String, onQuery: (String) -> Unit, onClose: () -> U
 }
 
 @Composable
-private fun MonthSummary(state: HomeState, onPrevious: () -> Unit, onNext: () -> Unit) {
+private fun MonthSummary(state: HomeState, pace: Pair<String, Boolean>?, onPrevious: () -> Unit, onNext: () -> Unit, onInsights: () -> Unit) {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onPrevious) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous month") }
@@ -294,15 +306,35 @@ private fun MonthSummary(state: HomeState, onPrevious: () -> Unit, onNext: () ->
             )
             IconButton(onClick = onNext) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next month") }
         }
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-            Row(Modifier.fillMaxWidth().padding(16.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text("Spent", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(inr(state.spentPaise), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        // Searching shows totals across all months, which the month's insights don't describe.
+        Card(
+            onClick = onInsights,
+            enabled = !state.searching,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        ) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row {
+                    Column(Modifier.weight(1f)) {
+                        Text("Spent", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(inr(state.spentPaise), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                    }
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                        Text("Income", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(inr(state.incomePaise), style = MaterialTheme.typography.headlineSmall, color = CreditGreen)
+                    }
                 }
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                    Text("Income", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(inr(state.incomePaise), style = MaterialTheme.typography.headlineSmall, color = CreditGreen)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        pace?.first ?: "Where it went",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = when {
+                            pace == null -> MaterialTheme.colorScheme.onSurfaceVariant
+                            pace.second -> AccentAmber
+                            else -> CreditGreen
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text("Insights ›", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 }
             }
         }

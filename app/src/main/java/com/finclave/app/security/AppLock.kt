@@ -75,7 +75,40 @@ class Prefs(context: Context) {
         get() = prefs.getLong(KEY_HEALTH_WARNED, 0)
         set(value) = prefs.edit().putLong(KEY_HEALTH_WARNED, value).apply()
 
+    // ---- insights
+
+    /** The Sunday "week in review" notification. */
+    var weeklyDigest: Boolean
+        get() = prefs.getBoolean(KEY_WEEKLY_DIGEST, true)
+        set(value) = prefs.edit().putBoolean(KEY_WEEKLY_DIGEST, value).apply()
+
+    /** Notifications at 80% and 100% of a category's budget. */
+    var budgetAlerts: Boolean
+        get() = prefs.getBoolean(KEY_BUDGET_ALERTS, true)
+        set(value) = prefs.edit().putBoolean(KEY_BUDGET_ALERTS, value).apply()
+
+    /** The Monday (epoch day) of the last week a digest was sent for. */
+    var digestSentForWeek: Long
+        get() = prefs.getLong(KEY_DIGEST_SENT, 0)
+        set(value) = prefs.edit().putLong(KEY_DIGEST_SENT, value).apply()
+
+    /** Budget levels already told about in [month], as "categoryId:level". */
+    fun budgetToldIn(month: java.time.YearMonth): Set<String> {
+        val prefix = "$month|"
+        return prefs.getStringSet(KEY_BUDGET_TOLD, emptySet()).orEmpty().filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }.toSet()
+    }
+
+    /** Older months are dropped: a new month starts every budget afresh. */
+    fun addBudgetTold(month: java.time.YearMonth, keys: Collection<String>) {
+        val kept = budgetToldIn(month) + keys
+        prefs.edit().putStringSet(KEY_BUDGET_TOLD, kept.map { "$month|$it" }.toSet()).apply()
+    }
+
     private companion object {
+        const val KEY_WEEKLY_DIGEST = "insights_weekly_digest"
+        const val KEY_BUDGET_ALERTS = "insights_budget_alerts"
+        const val KEY_DIGEST_SENT = "insights_digest_sent_week"
+        const val KEY_BUDGET_TOLD = "insights_budget_told"
         const val KEY_APP_LOCK = "app_lock_enabled"
         const val KEY_OWNER_NAMES = "owner_names"
         const val KEY_LISTENER_CONNECTED = "capture_listener_connected_at"

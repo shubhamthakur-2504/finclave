@@ -10,6 +10,7 @@ import com.finclave.app.data.Repository
 import com.finclave.app.data.Timestamps
 import com.finclave.app.data.db.AccountEntity
 import com.finclave.app.data.db.AccountType
+import com.finclave.app.data.db.FinClaveDatabase
 import com.finclave.app.data.db.Source
 import com.finclave.app.security.Prefs
 import com.finclave.parsers.DedupKeys
@@ -23,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.time.LocalDate
+import java.time.LocalTime
 
 /** A parsed statement, shown to the user before anything is written. */
 data class StatementPreview(
@@ -43,6 +45,7 @@ class StatementImporter(
     private val context: Context,
     private val repository: Repository,
     private val ingestor: Ingestor,
+    private val db: FinClaveDatabase,
     private val prefs: Prefs? = null,
 ) {
 
@@ -64,13 +67,37 @@ class StatementImporter(
         StatementPreview(fileName, result, accounts, matched?.id, suggested)
     }
 
+    /**
+     * What importing [preview] into an existing account would change: rows already saved, rows
+     * that match a capture, rows never captured, and saved rows the statement doesn't have.
+     * Null for a UPI app's history, which isn't the bank's full record of the account.
+     */
+    suspend fun reconcile(preview: StatementPreview, accountId: Long): Reconciliation? = withContext(Dispatchers.IO) {
+        if (preview.result.upiApp != null) return@withContext null
+        val rows = statementRows(preview, accountId)
+        if (rows.isEmpty()) return@withContext null
+        val dao = db.transactionDao()
+        val from = Timestamps.of(rows.minOf { it.date }.minusDays(MATCH_DAYS), LocalTime.MIDNIGHT)
+        val to = Timestamps.of(rows.maxOf { it.date }.plusDays(MATCH_DAYS + 1), LocalTime.MIDNIGHT)
+        val saved = rows.map { it.key }.chunked(KEY_CHUNK).flatMap { dao.existingKeys(it) }.toSet()
+        Reconciler.compare(rows, dao.forReconcile(accountId, from, to), saved, accountId)
+    }
+
+    private fun statementRows(preview: StatementPreview, accountId: Long): List<StatementRow> {
+        val txns = preview.result.transactions
+        val keys = DedupKeys.forStatement(accountId.toString(), txns)
+        return txns.mapIndexed { index, txn -> StatementRow(index, txn, keys[index], txn.date!!) }
+    }
+
     suspend fun import(preview: StatementPreview, target: AccountTarget): IngestSummary = withContext(Dispatchers.IO) {
         val result = preview.result
         val accountId = when (target) {
             is AccountTarget.Existing -> target.accountId
             is AccountTarget.New -> repository.addAccount(target.name, AccountType.BANK, result.bankName, result.accountLast4)
         }
-        val keys = DedupKeys.forStatement(accountId.toString(), result.transactions)
+        // A row matching a payment captured without the statement's key fills that payment in, rather than adding it twice.
+        val matched = if (target is AccountTarget.Existing) reconcile(preview, accountId)?.matched.orEmpty() else emptyMap()
+        val keys = DedupKeys.forStatement(accountId.toString(), result.transactions).mapIndexed { index, key -> matched[index]?.dedupKey ?: key }
         var day: LocalDate? = null
         var positionInDay = 0
         val candidates = result.transactions.mapIndexed { index, txn ->
@@ -136,5 +163,9 @@ class StatementImporter(
 
     private companion object {
         const val MAX_FILE_BYTES = 25 * 1024 * 1024
+
+        /** A capture can be dated a day off its statement row (late SMS, midnight). */
+        const val MATCH_DAYS = 1L
+        const val KEY_CHUNK = 500
     }
 }

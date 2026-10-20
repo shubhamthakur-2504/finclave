@@ -80,7 +80,7 @@ class Repository(
 
     fun observeSearch(query: String): Flow<List<TxnRow>> {
         val escaped = query.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        return transactions.observeSearch("%$escaped%", SEARCH_LIMIT)
+        return transactions.observeSearch("%$escaped%", searchAmount(query) ?: -1, SEARCH_LIMIT)
     }
 
     fun observeTransactionCount(): Flow<Int> = transactions.observeCount()
@@ -388,6 +388,13 @@ class Repository(
 
     companion object {
         const val UNACCOUNTED_NOTE = "Unaccounted cash"
+
+        /** "40", "₹40", "1,250.50" as an amount to search for; null when the query isn't one. */
+        fun searchAmount(query: String): Long? {
+            val cleaned = query.trim().removePrefix("₹").removePrefix("Rs").removePrefix("rs").trim().replace(",", "")
+            if (cleaned.isEmpty() || !cleaned.all { it.isDigit() || it == '.' }) return null
+            return com.finclave.parsers.Money.toPaise(cleaned)?.takeIf { it > 0 }
+        }
         private const val SEARCH_LIMIT = 300
         private const val QUICK_HISTORY_MILLIS = 90L * 24 * 60 * 60 * 1000
     }

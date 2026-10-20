@@ -11,12 +11,13 @@ import com.finclave.parsers.Direction
 object Totals {
 
     /** Spending, net of refunds. Of a split payment only the user's own share counts; the rest is owed back. */
-    fun spent(transactions: Iterable<TransactionEntity>): Long = transactions.sumOf {
-        when {
-            it.direction == Direction.DEBIT && it.kind == TxnKind.SPEND -> it.amountPaise - it.splitPaise
-            it.direction == Direction.CREDIT && it.kind == TxnKind.REFUND -> -it.amountPaise
-            else -> 0L
-        }
+    fun spent(transactions: Iterable<TransactionEntity>): Long = transactions.sumOf(::spentOf)
+
+    /** One transaction's part of [spent]: negative for a refund. */
+    fun spentOf(transaction: TransactionEntity): Long = when {
+        transaction.direction == Direction.DEBIT && transaction.kind == TxnKind.SPEND -> transaction.amountPaise - transaction.splitPaise
+        transaction.direction == Direction.CREDIT && transaction.kind == TxnKind.REFUND -> -transaction.amountPaise
+        else -> 0L
     }
 
     fun income(transactions: Iterable<TransactionEntity>): Long = transactions.sumOf {

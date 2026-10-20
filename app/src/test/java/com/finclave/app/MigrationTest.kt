@@ -154,6 +154,24 @@ class MigrationTest {
         }
     }
 
+    @Test
+    fun version6To7AddsBudgetsThatGoWithTheirCategory() {
+        helper.createDatabase(DB, 6).apply {
+            execSQL("INSERT INTO categories (id, name, type, icon, sort_order) VALUES (1, 'Food', 'DISCRETIONARY', 'f', 1)")
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(DB, 7, true, *Migrations.ALL)
+
+        db.execSQL("PRAGMA foreign_keys = ON")
+        db.execSQL("INSERT INTO budgets (category_id, monthly_limit_paise, updated_at) VALUES (1, 600000, 0)")
+        db.execSQL("DELETE FROM categories WHERE id = 1")
+        db.query("SELECT COUNT(*) FROM budgets").use { c ->
+            c.moveToFirst()
+            assertEquals("a deleted category takes its budget with it", 0, c.getInt(0))
+        }
+    }
+
     private companion object {
         const val DB = "migration-test.db"
     }

@@ -7,7 +7,11 @@ import com.finclave.app.capture.CaptureHealthWorker
 import com.finclave.app.capture.CaptureNotifier
 import com.finclave.app.capture.CaptureProcessor
 import com.finclave.app.capture.CaptureSource
+import com.finclave.app.data.ChangeListener
 import com.finclave.app.data.Ingestor
+import com.finclave.app.data.insights.InsightsRepository
+import com.finclave.app.insights.BudgetWatcher
+import com.finclave.app.insights.DigestWorker
 import com.finclave.app.data.ledger.LedgerRepository
 import com.finclave.app.data.Repository
 import com.finclave.app.data.db.FinClaveDatabase
@@ -31,6 +35,7 @@ class FinClaveApp : Application() {
         container = AppContainer(this)
         ProcessLifecycleOwner.get().lifecycle.addObserver(container.appLock)
         CaptureHealthWorker.schedule(this)
+        DigestWorker.schedule(this)
     }
 }
 
@@ -42,16 +47,24 @@ class AppContainer(context: Context) {
     val prefs = Prefs(context)
     val appLock = AppLock(context, prefs)
     private val widgetRefresher by lazy { WidgetRefresher(context, appScope) }
+    val budgetWatcher by lazy { BudgetWatcher(context, { insights }, prefs, appScope) }
+
+    /** After any write: redraw widgets and check budgets. */
+    private val changes = ChangeListener {
+        widgetRefresher.onDataChanged()
+        budgetWatcher.onDataChanged()
+    }
     val database: FinClaveDatabase by lazy { FinClaveDatabase.open(context) }
-    val ingestor: Ingestor by lazy { Ingestor(database, widgetRefresher) { prefs.ownerNames } }
-    val repository: Repository by lazy { Repository(database, ingestor, widgetRefresher) }
-    val statementImporter: StatementImporter by lazy { StatementImporter(context, repository, ingestor, prefs) }
-    val inbox: InboxRepository by lazy { InboxRepository(database, widgetRefresher) }
-    val rules: RulesRepository by lazy { RulesRepository(database, widgetRefresher) }
-    val ledger: LedgerRepository by lazy { LedgerRepository(database, repository, ingestor, widgetRefresher) }
+    val ingestor: Ingestor by lazy { Ingestor(database, changes) { prefs.ownerNames } }
+    val repository: Repository by lazy { Repository(database, ingestor, changes) }
+    val statementImporter: StatementImporter by lazy { StatementImporter(context, repository, ingestor, database, prefs) }
+    val inbox: InboxRepository by lazy { InboxRepository(database, changes) }
+    val rules: RulesRepository by lazy { RulesRepository(database, changes) }
+    val insights: InsightsRepository by lazy { InsightsRepository(database) }
+    val ledger: LedgerRepository by lazy { LedgerRepository(database, repository, ingestor, changes) }
     private val captureNotifier by lazy { CaptureNotifier(context, database, prefs) }
     val capture: CaptureProcessor by lazy {
-        CaptureProcessor(database, ingestor, widgetRefresher, captureNotifier) { source ->
+        CaptureProcessor(database, ingestor, changes, captureNotifier) { source ->
             val now = System.currentTimeMillis()
             when (source) {
                 CaptureSource.SMS -> prefs.bankCaptureAt = now

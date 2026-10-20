@@ -48,6 +48,8 @@ import com.finclave.app.ui.editor.EditorScreen
 import com.finclave.app.ui.editor.EditorViewModel
 import com.finclave.app.ui.home.HomeScreen
 import com.finclave.app.ui.importer.ImportScreen
+import com.finclave.app.ui.insights.InsightsScreen
+import com.finclave.app.ui.insights.WeekScreen
 import com.finclave.app.ui.inbox.InboxScreen
 import com.finclave.app.ui.payees.PayeeDetailScreen
 import com.finclave.app.ui.payees.PayeeDetailViewModel
@@ -73,6 +75,8 @@ class MainActivity : FragmentActivity() {
         return when {
             transaction >= 0 -> "editor?${EditorViewModel.ARG_ID}=$transaction"
             intent.getBooleanExtra(EXTRA_OPEN_CAPTURE, false) -> "capture"
+            intent.hasExtra(EXTRA_OPEN_WEEK) -> "week?start=${intent.getLongExtra(EXTRA_OPEN_WEEK, 0)}"
+            intent.getBooleanExtra(EXTRA_OPEN_INSIGHTS, false) -> "insights"
             else -> null
         }
     }
@@ -106,6 +110,28 @@ class MainActivity : FragmentActivity() {
     companion object {
         private const val EXTRA_OPEN_TRANSACTION = "open_transaction"
         private const val EXTRA_OPEN_CAPTURE = "open_capture"
+        private const val EXTRA_OPEN_WEEK = "open_week"
+        private const val EXTRA_OPEN_INSIGHTS = "open_insights"
+
+        /** Opens the week in review for the week starting [monday], from the digest. */
+        fun openWeekIntent(context: Context, monday: java.time.LocalDate): PendingIntent = PendingIntent.getActivity(
+            context,
+            -2,
+            Intent(context, MainActivity::class.java)
+                .putExtra(EXTRA_OPEN_WEEK, monday.toEpochDay())
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+
+        /** Opens Insights, from a budget notification. */
+        fun openInsightsIntent(context: Context): PendingIntent = PendingIntent.getActivity(
+            context,
+            -3,
+            Intent(context, MainActivity::class.java)
+                .putExtra(EXTRA_OPEN_INSIGHTS, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
 
         /** Opens the editor on one transaction, from a capture notification. */
         fun openTransactionIntent(context: Context, transactionId: Long): PendingIntent = PendingIntent.getActivity(
@@ -152,7 +178,21 @@ private fun FinClaveNavHost(pendingRoute: MutableStateFlow<String?>) {
                 onRules = { nav.navigate("rules") },
                 onCaptureSetup = { nav.navigate("capture") },
                 onLending = { nav.navigate("lending") },
+                onInsights = { nav.navigate("insights") },
             )
+        }
+        composable("insights") {
+            InsightsScreen(
+                onBack = { nav.popBackStack() },
+                onWeek = { nav.navigate("week") },
+                onPayee = { id -> nav.navigate("payee/$id") },
+            )
+        }
+        composable(
+            route = "week?start={start}",
+            arguments = listOf(navArgument("start") { type = NavType.LongType; defaultValue = -1L }),
+        ) {
+            WeekScreen(onBack = { nav.popBackStack() }, onOpen = { id -> nav.navigate("editor?${EditorViewModel.ARG_ID}=$id") })
         }
         composable(
             route = "editor?${EditorViewModel.ARG_ID}={${EditorViewModel.ARG_ID}}",
@@ -160,7 +200,9 @@ private fun FinClaveNavHost(pendingRoute: MutableStateFlow<String?>) {
         ) {
             EditorScreen(onDone = { nav.popBackStack() })
         }
-        composable("import") { ImportScreen(onDone = { nav.popBackStack() }) }
+        composable("import") {
+            ImportScreen(onDone = { nav.popBackStack() }, onOpen = { id -> nav.navigate("editor?${EditorViewModel.ARG_ID}=$id") })
+        }
         composable("categories") { CategoriesScreen(onBack = { nav.popBackStack() }) }
         composable("settings") { SettingsScreen(onBack = { nav.popBackStack() }, onCapture = { nav.navigate("capture") }) }
         composable("capture") { CaptureScreen(onBack = { nav.popBackStack() }) }

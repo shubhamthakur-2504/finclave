@@ -3,6 +3,10 @@
 package com.finclave.app.ui.settings
 
 import android.app.StatusBarManager
+import android.content.ContentResolver
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
@@ -36,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +63,11 @@ import com.finclave.app.data.Timestamps
 import com.finclave.app.data.db.AccountEntity
 import com.finclave.app.data.db.AccountType
 import com.finclave.app.security.AppLock
+import com.finclave.app.security.Prefs
+import com.finclave.app.data.db.FinClaveDatabase
+import com.finclave.app.export.CsvExport
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.finclave.app.ui.common.DropdownField
 import com.finclave.app.ui.common.fullDate
 import com.finclave.app.ui.common.inr
@@ -66,8 +76,41 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-class SettingsViewModel(private val repository: Repository, private val appLock: AppLock) : ViewModel() {
+class SettingsViewModel(
+    private val repository: Repository,
+    private val appLock: AppLock,
+    private val prefs: Prefs,
+    private val db: FinClaveDatabase,
+) : ViewModel() {
     val accounts = repository.observeAccounts().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    var weeklyDigest by mutableStateOf(prefs.weeklyDigest)
+        private set
+    var budgetAlerts by mutableStateOf(prefs.budgetAlerts)
+        private set
+
+    fun changeWeeklyDigest(on: Boolean) {
+        prefs.weeklyDigest = on
+        weeklyDigest = on
+    }
+
+    fun changeBudgetAlerts(on: Boolean) {
+        prefs.budgetAlerts = on
+        budgetAlerts = on
+    }
+
+    /** Writes every transaction to [uri]; returns how many, or null if the file couldn't be written. */
+    suspend fun export(resolver: ContentResolver, uri: Uri): Int? = withContext(Dispatchers.IO) {
+        val rows = db.transactionDao().getAllRows()
+        runCatching {
+            resolver.openOutputStream(uri, "wt")!!.bufferedWriter(Charsets.UTF_8).use { writer ->
+                // A byte-order mark so Excel reads ₹ and Indian names as UTF-8.
+                writer.write("\uFEFF")
+                CsvExport.write(rows, writer)
+            }
+            rows.size
+        }.getOrNull()
+    }
 
     var lockEnabled by mutableStateOf(appLock.isEnabled)
         private set
@@ -88,7 +131,7 @@ class SettingsViewModel(private val repository: Repository, private val appLock:
         val Factory = viewModelFactory {
             initializer {
                 val container = (this[APPLICATION_KEY] as FinClaveApp).container
-                SettingsViewModel(container.repository, container.appLock)
+                SettingsViewModel(container.repository, container.appLock, container.prefs, container.database)
             }
         }
     }
@@ -157,6 +200,9 @@ fun SettingsScreen(onBack: () -> Unit, onCapture: () -> Unit, viewModel: Setting
             QuickCaptureSection()
 
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
+            InsightsSection(viewModel)
+
+            HorizontalDivider(Modifier.padding(vertical = 12.dp))
             SectionTitle("Accounts")
             accounts.forEach { account ->
                 Column(
@@ -193,6 +239,58 @@ fun SettingsScreen(onBack: () -> Unit, onCapture: () -> Unit, viewModel: Setting
 }
 
 /** Shortcuts to put cash entry one tap away from anywhere on the phone. */
+@Composable
+private fun InsightsSection(viewModel: SettingsViewModel) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        scope.launch {
+            val count = viewModel.export(context.contentResolver, uri)
+            val message = if (count == null) "Couldn't write the file." else "Exported $count transactions."
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    SectionTitle("Insights")
+    SwitchRow(
+        title = "Week in review",
+        detail = "Sunday evening: what you spent and what changed from a usual week.",
+        checked = viewModel.weeklyDigest,
+        onChange = viewModel::changeWeeklyDigest,
+    )
+    SwitchRow(
+        title = "Budget alerts",
+        detail = "When a category reaches 80% of its budget, and when it's used up. Set budgets in Insights.",
+        checked = viewModel.budgetAlerts,
+        onChange = viewModel::changeBudgetAlerts,
+    )
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clickable { exporter.launch("FinClave-${java.time.LocalDate.now()}.csv") }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    ) {
+        Text("Export all transactions", style = MaterialTheme.typography.bodyLarge)
+        Text(
+            "A CSV file for Excel or Google Sheets. It isn't encrypted, so keep it somewhere private.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun SwitchRow(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
 @Composable
 private fun QuickCaptureSection() {
     val context = LocalContext.current
