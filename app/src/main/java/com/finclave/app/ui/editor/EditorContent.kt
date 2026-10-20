@@ -39,6 +39,7 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -166,15 +167,23 @@ fun EditorContent(
             )
         }
 
+        if (form.isLoan) LoanPersonField(form, editor)
+
         if (editor.supportsSplits && form.splittable) SplitSection(form, editor)
 
-        val meaningful = form.categoryId != null || (form.kind != TxnKind.SPEND && form.kind != TxnKind.INCOME)
+        // A loan for someone else teaches nothing about what the payee's payments mean, only its category.
+        val meaningful = form.categoryId != null ||
+            (form.kind != TxnKind.SPEND && form.kind != TxnKind.INCOME && !form.loanForSomeoneElse)
         if (form.payeeName.isNotBlank() && meaningful) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f)) {
                     Text("Always do this for ${form.payeeName.trim()}", style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        "Their future payments, and ones not yet reviewed, get the same category and type.",
+                        if (form.loanForSomeoneElse) {
+                            "Their future payments, and ones not yet reviewed, get the same category."
+                        } else {
+                            "Their future payments, and ones not yet reviewed, get the same category and type."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -315,6 +324,48 @@ private fun DateTimeRow(date: LocalDate, time: LocalTime?, onDate: (LocalDate) -
             },
             text = { TimePicker(state = state) },
         )
+    }
+}
+
+/**
+ * Whose loan this is. Usually the payee, but a recharge paid to Jio can be lent to Sumit, and
+ * money from a cousin can pay back her brother's loan.
+ */
+@Composable
+private fun LoanPersonField(form: EditorForm, editor: TransactionEditor) {
+    val hint by editor.personHint.collectAsState()
+    val suggestions by editor.personSuggestions.collectAsState()
+    Column {
+        OutlinedTextField(
+            value = form.ledgerPersonShown,
+            onValueChange = editor::setLedgerPerson,
+            label = {
+                Text(
+                    when (form.kind) {
+                        TxnKind.LOAN_GIVEN -> "Who owes you this"
+                        TxnKind.LOAN_REPAID -> "Whose loan this pays back"
+                        TxnKind.BORROWED -> "Who you owe this to"
+                        else -> "Who you're paying back"
+                    },
+                )
+            },
+            supportingText = {
+                Text(
+                    hint?.text ?: "Usually the payee. Change it if someone else paid, or was paid, for them.",
+                    color = if (hint?.warning == true) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        AnimatedVisibility(visible = suggestions.isNotEmpty()) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                suggestions.forEach { payee ->
+                    AssistChip(onClick = { editor.pickPerson(payee) }, label = { Text(payee.displayName) })
+                }
+            }
+        }
     }
 }
 

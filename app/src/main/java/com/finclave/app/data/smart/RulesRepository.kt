@@ -92,6 +92,7 @@ class RulesRepository(private val db: FinClaveDatabase, private val onChange: Ch
         // What they owe, or are owed, moves with them.
         db.ledgerDao().moveSplits(sourceId, targetId)
         db.ledgerDao().moveEntries(sourceId, targetId)
+        db.ledgerDao().moveLedgerPerson(sourceId, targetId)
         payees.setDefaults(targetId, target.defaultCategoryId ?: source.defaultCategoryId, target.defaultKind ?: source.defaultKind)
         if (target.group == null && source.group != null) payees.setGroup(targetId, source.group)
         payees.delete(sourceId)

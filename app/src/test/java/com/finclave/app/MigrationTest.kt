@@ -133,6 +133,27 @@ class MigrationTest {
         }
     }
 
+    @Test
+    fun version5To6LeavesEveryLoanWithItsPayee() {
+        helper.createDatabase(DB, 5).apply {
+            execSQL("INSERT INTO payees (id, display_name, created_at, payee_type) VALUES (1, 'Sumit', 0, 'PERSON')")
+            execSQL(
+                "INSERT INTO transactions (id, amount_paise, occurred_at, has_time, direction, channel, payee_id, source, kind, " +
+                    "dedup_key, created_at, updated_at, is_deleted, reviewed, split_paise) " +
+                    "VALUES (1, 2000000, 1, 1, 'DEBIT', 'UPI', 1, 'STATEMENT', 'LOAN_GIVEN', 'a', 0, 0, 0, 1, 0)",
+            )
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(DB, 6, true, *Migrations.ALL)
+
+        db.query("SELECT payee_id, ledger_payee_id FROM transactions").use { c ->
+            c.moveToFirst()
+            assertEquals(1L, c.getLong(0))
+            assertEquals(true, c.isNull(1))
+        }
+    }
+
     private companion object {
         const val DB = "migration-test.db"
     }

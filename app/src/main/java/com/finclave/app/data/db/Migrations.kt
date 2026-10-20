@@ -90,5 +90,13 @@ object Migrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+    /** A loan or repayment can be with someone other than its payee: paid to Jio for Sumit, repaid by a cousin for her brother. */
+    val MIGRATION_5_6 = object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `transactions` ADD COLUMN `ledger_payee_id` INTEGER")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_ledger_payee_id` ON `transactions` (`ledger_payee_id`)")
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
 }

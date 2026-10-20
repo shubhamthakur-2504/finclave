@@ -13,6 +13,21 @@ import kotlin.math.max
 /** How a remembered "what this payee means" applies to money in either direction. */
 object KindRules {
 
+    /** The kinds that change what someone owes. */
+    val LOAN_KINDS: Set<TxnKind> = setOf(TxnKind.LOAN_GIVEN, TxnKind.LOAN_REPAID, TxnKind.BORROWED, TxnKind.REPAID_BY_ME)
+
+    /**
+     * How a transaction changes what its person owes the user: positive, they owe more. Must agree
+     * with the balance query in LedgerDao.
+     */
+    fun ledgerEffect(kind: TxnKind, direction: Direction, amountPaise: Long): Long = when {
+        kind == TxnKind.LOAN_GIVEN && direction == Direction.DEBIT -> amountPaise
+        kind == TxnKind.LOAN_REPAID && direction == Direction.CREDIT -> -amountPaise
+        kind == TxnKind.BORROWED && direction == Direction.CREDIT -> -amountPaise
+        kind == TxnKind.REPAID_BY_ME && direction == Direction.DEBIT -> amountPaise
+        else -> 0
+    }
+
     /**
      * A payee's remembered kind, expressed for [direction]. Lending to someone means money back
      * from them is a repayment; a gift or transfer is the same either way. Null means "nothing

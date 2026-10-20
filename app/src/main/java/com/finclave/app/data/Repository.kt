@@ -49,6 +49,11 @@ data class EditorInput(
      * transactions that the user hasn't reviewed yet.
      */
     val rememberForPayee: Boolean,
+    /**
+     * For a loan or repayment: whose it is, when that isn't the payee ("paid to Jio" but lent to
+     * Sumit). Blank or the payee's own name means the payee. Ignored for other kinds.
+     */
+    val ledgerPersonName: String? = null,
 )
 
 /**
@@ -84,6 +89,10 @@ class Repository(
 
     suspend fun getTransaction(id: Long): TransactionEntity? = transactions.getById(id)
     suspend fun getPayee(id: Long): PayeeEntity? = payees.getById(id)
+
+    /** An existing payee by name or spelling, without creating one. */
+    suspend fun findPayeeByName(name: String): PayeeEntity? =
+        Names.normalize(name).takeIf { it.length >= 2 }?.let { payees.findByAlias(AliasType.NAME, it) }
     suspend fun getCategory(id: Long): CategoryEntity? = categories.getById(id)
     suspend fun getAccounts(): List<AccountEntity> = accounts.getAll()
     suspend fun latestMonth(): YearMonth? = transactions.latestOccurredAt()?.let(Timestamps::monthOf)
@@ -149,6 +158,8 @@ class Repository(
             ),
         )
         val id = checkNotNull(summary.lastTransactionId)
+        val now = System.currentTimeMillis()
+        ledgerPersonFor(input, transactions.getById(id)?.payeeId, now)?.let { db.ledgerDao().setLedgerPerson(id, it, now) }
         rememberForPayee(id, input)
         return id
     }
@@ -164,6 +175,7 @@ class Repository(
                 occurredAt = input.occurredAt,
                 hasTime = input.hasTime,
                 payeeId = payeeId,
+                ledgerPayeeId = ledgerPersonFor(input, payeeId, now),
                 categoryId = input.categoryId,
                 kind = input.kind,
                 accountId = input.accountId,
@@ -195,13 +207,29 @@ class Repository(
         return current.id
     }
 
+    /** The person a loan or repayment is with, when it isn't [payeeId]. Creates them if they're new. */
+    private suspend fun ledgerPersonFor(input: EditorInput, payeeId: Long?, now: Long): Long? {
+        if (input.kind !in KindRules.LOAN_KINDS) return null
+        val name = input.ledgerPersonName?.trim().orEmpty()
+        if (name.isEmpty()) return null
+        val person = ingestor.resolvePayee(name, null, now) ?: return null
+        return person.id.takeIf { it != payeeId }
+    }
+
     private suspend fun rememberForPayee(transactionId: Long, input: EditorInput) {
         if (!input.rememberForPayee) return
-        val storedKind = KindRules.toStored(input.kind)
+        val txn = transactions.getById(transactionId) ?: return
+        // A recharge paid to Jio as a loan to Sumit says nothing about what Jio payments mean.
+        val storedKind = if (txn.ledgerPayeeId != null) null else KindRules.toStored(input.kind)
         if (input.categoryId == null && storedKind == null) return
-        val payeeId = transactions.getById(transactionId)?.payeeId ?: return
+        val payeeId = txn.payeeId ?: return
         val now = System.currentTimeMillis()
-        payees.setDefaults(payeeId, input.categoryId, storedKind)
+        if (txn.ledgerPayeeId != null) {
+            // Keep whatever the payee's own payments usually mean; only the category is learned.
+            payees.setDefaultCategory(payeeId, input.categoryId)
+        } else {
+            payees.setDefaults(payeeId, input.categoryId, storedKind)
+        }
         input.categoryId?.let { transactions.categorizeUncategorizedForPayee(payeeId, it, now) }
         if (storedKind != null) {
             for (direction in Direction.entries) {

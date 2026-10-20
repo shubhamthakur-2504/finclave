@@ -2,6 +2,7 @@ package com.finclave.app
 
 import androidx.test.core.app.ApplicationProvider
 import com.finclave.app.data.Candidate
+import com.finclave.app.data.EditorInput
 import com.finclave.app.data.Ingestor
 import com.finclave.app.data.Repository
 import com.finclave.app.data.Totals
@@ -168,6 +169,96 @@ class LedgerTest {
         RulesRepository(db).mergePayees(source, target)
         assertEquals(130000L, db.ledgerDao().balance(target)!!.balancePaise)
         assertNull(db.ledgerDao().balance(source))
+    }
+
+    /** Opens a saved transaction and changes its type, and whose loan it is, as the editor does. */
+    private suspend fun edit(id: Long, kind: TxnKind, person: String?, remember: Boolean = false) {
+        val t = txn(id)
+        repository.updateExisting(
+            id,
+            EditorInput(
+                amountPaise = t.amountPaise, direction = t.direction, occurredAt = t.occurredAt, hasTime = t.hasTime,
+                payeeName = repository.getPayee(t.payeeId!!)!!.displayName, categoryId = t.categoryId, kind = kind,
+                accountId = t.accountId, notes = null, rememberForPayee = remember, ledgerPersonName = person,
+            ),
+        )
+    }
+
+    private suspend fun balanceOfPerson(name: String): Long? =
+        repository.findPayeeByName(name)?.let { db.ledgerDao().balance(it.id)?.balancePaise }
+
+    @Test
+    fun aRechargePaidToJioCanBeALoanToSumit() = runBlocking {
+        val recharge = row(23900, Direction.DEBIT, "JIO PREPAID", TxnKind.SPEND)
+        edit(recharge, TxnKind.LOAN_GIVEN, "Sumit")
+
+        assertEquals("Sumit owes it", 23900L, balanceOfPerson("Sumit"))
+        assertEquals("Jio owes nothing", 0L, balanceOf(recharge))
+        assertEquals("lending is not spending", 0L, Totals.spent(listOf(txn(recharge))))
+        val sumit = repository.findPayeeByName("Sumit")!!.id
+        val line = ledger.observeHistory(sumit).first().single()
+        assertEquals("You lent", line.title)
+        assertTrue(line.detail!!, line.detail!!.startsWith("Paid to Jio"))
+
+        // His money back, sent straight from him, settles it.
+        row(23900, Direction.CREDIT, "Sumit", TxnKind.LOAN_REPAID)
+        assertTrue(db.ledgerDao().balances().isEmpty())
+    }
+
+    @Test
+    fun aSisterCanPayBackHerBrothersLoan() = runBlocking {
+        row(500000, Direction.DEBIT, "Rohit", TxnKind.LOAN_GIVEN)
+        val fromSister = row(500000, Direction.CREDIT, "Priya", TxnKind.INCOME)
+        edit(fromSister, TxnKind.LOAN_REPAID, "Rohit")
+
+        assertTrue("nobody owes anybody", db.ledgerDao().balances().isEmpty())
+        assertEquals("a repayment is not income", 0L, Totals.income(listOf(txn(fromSister))))
+        assertEquals(repository.findPayeeByName("Priya")!!.id, txn(fromSister).payeeId)
+    }
+
+    @Test
+    fun theLoanGoesBackToThePayeeWhenThePersonIsClearedOrItIsNoLongerALoan() = runBlocking {
+        val recharge = row(23900, Direction.DEBIT, "JIO PREPAID", TxnKind.SPEND)
+        edit(recharge, TxnKind.LOAN_GIVEN, "Sumit")
+        edit(recharge, TxnKind.LOAN_GIVEN, null)
+        assertNull(txn(recharge).ledgerPayeeId)
+
+        edit(recharge, TxnKind.LOAN_GIVEN, "Sumit")
+        edit(recharge, TxnKind.SPEND, "Sumit")
+        assertNull("plain spending has nobody owing it", txn(recharge).ledgerPayeeId)
+        assertTrue(db.ledgerDao().balances().isEmpty())
+    }
+
+    @Test
+    fun alwaysDoThisForJioDoesNotMakeEveryRechargeALoan() = runBlocking {
+        val recharge = row(23900, Direction.DEBIT, "JIO PREPAID", TxnKind.SPEND)
+        edit(recharge, TxnKind.LOAN_GIVEN, "Sumit", remember = true)
+        assertNull(repository.getPayee(txn(recharge).payeeId!!)!!.defaultKind)
+
+        val next = row(23900, Direction.DEBIT, "JIO PREPAID", at = now)
+        assertEquals(TxnKind.SPEND, txn(next).kind)
+    }
+
+    @Test
+    fun mergingMovesLoansMadeThroughSomeoneElse() = runBlocking {
+        val recharge = row(23900, Direction.DEBIT, "JIO PREPAID", TxnKind.SPEND)
+        edit(recharge, TxnKind.LOAN_GIVEN, "Sumit K")
+        val lent = row(100000, Direction.DEBIT, "Sumit", TxnKind.LOAN_GIVEN)
+        val source = repository.findPayeeByName("Sumit K")!!.id
+
+        RulesRepository(db).mergePayees(source, txn(lent).payeeId!!)
+        assertEquals(123900L, balanceOf(lent))
+        assertEquals(txn(lent).payeeId, txn(recharge).ledgerPayeeId)
+    }
+
+    @Test
+    fun theEditorSeesTheBalanceWithoutThePaymentBeingEdited() = runBlocking {
+        row(200000, Direction.DEBIT, "Sumit", TxnKind.LOAN_GIVEN)
+        val back = row(50000, Direction.CREDIT, "Sumit", TxnKind.LOAN_REPAID)
+        val sumit = txn(back).payeeId!!
+        assertEquals(150000L, db.ledgerDao().balance(sumit)!!.balancePaise)
+        assertEquals(200000L, ledger.balanceWithout(sumit, txn(back)))
+        assertEquals(150000L, ledger.balanceWithout(sumit, null))
     }
 
     private suspend fun cards() = InboxRepository(db).build(db.transactionDao().getUnreviewed(), db.categoryDao().getAll()).cards

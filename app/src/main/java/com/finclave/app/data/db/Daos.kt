@@ -26,12 +26,12 @@ private const val BALANCE_SELECT = """
           WHEN t.kind = 'LOAN_REPAID' AND t.direction = 'CREDIT' THEN -t.amount_paise
           WHEN t.kind = 'BORROWED' AND t.direction = 'CREDIT' THEN -t.amount_paise
           WHEN t.kind = 'REPAID_BY_ME' AND t.direction = 'DEBIT' THEN t.amount_paise
-          ELSE 0 END) FROM transactions t WHERE t.payee_id = p.id AND t.is_deleted = 0), 0)
+          ELSE 0 END) FROM transactions t WHERE COALESCE(t.ledger_payee_id, t.payee_id) = p.id AND t.is_deleted = 0), 0)
       + COALESCE((SELECT SUM(s.amount_paise) FROM splits s JOIN transactions t ON t.id = s.transaction_id
           WHERE s.payee_id = p.id AND t.is_deleted = 0), 0)
       + COALESCE((SELECT SUM(l.amount_paise) FROM ledger_entries l WHERE l.payee_id = p.id), 0) AS balance_paise,
       MAX(
-        COALESCE((SELECT MAX(t.occurred_at) FROM transactions t WHERE t.payee_id = p.id AND t.is_deleted = 0
+        COALESCE((SELECT MAX(t.occurred_at) FROM transactions t WHERE COALESCE(t.ledger_payee_id, t.payee_id) = p.id AND t.is_deleted = 0
           AND t.kind IN ('LOAN_GIVEN', 'LOAN_REPAID', 'BORROWED', 'REPAID_BY_ME')), 0),
         COALESCE((SELECT MAX(t.occurred_at) FROM splits s JOIN transactions t ON t.id = s.transaction_id WHERE s.payee_id = p.id), 0),
         COALESCE((SELECT MAX(l.occurred_at) FROM ledger_entries l WHERE l.payee_id = p.id), 0)
@@ -375,9 +375,9 @@ interface LedgerDao {
     @Query("SELECT * FROM ($BALANCE_SELECT) WHERE payee_id = :payeeId")
     suspend fun balance(payeeId: Long): PersonBalance?
 
-    /** The loans and repayments with one person, newest first. */
+    /** The loans and repayments with one person, newest first, including ones paid to or by someone else for them. */
     @Query(
-        """$ROW_SELECT AND t.payee_id = :payeeId AND t.kind IN ('LOAN_GIVEN', 'LOAN_REPAID', 'BORROWED', 'REPAID_BY_ME')
+        """$ROW_SELECT AND COALESCE(t.ledger_payee_id, t.payee_id) = :payeeId AND t.kind IN ('LOAN_GIVEN', 'LOAN_REPAID', 'BORROWED', 'REPAID_BY_ME')
            ORDER BY t.occurred_at DESC""",
     )
     fun observeLoanRows(payeeId: Long): Flow<List<TxnRow>>
@@ -415,6 +415,16 @@ interface LedgerDao {
 
     @Query("UPDATE ledger_entries SET payee_id = :toPayeeId WHERE payee_id = :fromPayeeId")
     suspend fun moveEntries(fromPayeeId: Long, toPayeeId: Long)
+
+    /** Loans owed by [fromPayeeId] through someone else now belong to [toPayeeId]; one pointing at its own payee goes back to null. */
+    @Query(
+        """UPDATE transactions SET ledger_payee_id = CASE WHEN payee_id = :toPayeeId THEN NULL ELSE :toPayeeId END
+           WHERE ledger_payee_id = :fromPayeeId""",
+    )
+    suspend fun moveLedgerPerson(fromPayeeId: Long, toPayeeId: Long)
+
+    @Query("UPDATE transactions SET ledger_payee_id = :personId, updated_at = :now WHERE id = :id")
+    suspend fun setLedgerPerson(id: Long, personId: Long?, now: Long)
 }
 
 @Dao

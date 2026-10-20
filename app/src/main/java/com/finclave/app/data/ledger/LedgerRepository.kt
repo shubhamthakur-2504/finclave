@@ -12,7 +12,9 @@ import com.finclave.app.data.db.LedgerEntryKind
 import com.finclave.app.data.db.PersonBalance
 import com.finclave.app.data.db.SplitEntity
 import com.finclave.app.data.db.Source
+import com.finclave.app.data.db.TransactionEntity
 import com.finclave.app.data.db.TxnKind
+import com.finclave.app.data.smart.KindRules
 import com.finclave.parsers.Direction
 import com.finclave.parsers.Money
 import kotlinx.coroutines.flow.Flow
@@ -74,6 +76,9 @@ class LedgerRepository(
                     TxnKind.LOAN_GIVEN, TxnKind.REPAID_BY_ME -> txn.amountPaise
                     else -> -txn.amountPaise
                 }
+                // Paid to or received from someone else on this person's behalf.
+                val via = row.payeeName?.takeIf { txn.ledgerPayeeId != null }
+                    ?.let { if (txn.direction == Direction.DEBIT) "Paid to $it" else "From $it" }
                 lines += LedgerLine(
                     at = txn.occurredAt,
                     title = when (txn.kind) {
@@ -82,7 +87,7 @@ class LedgerRepository(
                         TxnKind.BORROWED -> "You borrowed"
                         else -> "You paid back"
                     },
-                    detail = listOfNotNull(row.accountName, txn.notes).joinToString(" · ").ifEmpty { null },
+                    detail = listOfNotNull(via, row.accountName, txn.notes).joinToString(" · ").ifEmpty { null },
                     amountPaise = signed,
                     transactionId = txn.id,
                 )
@@ -111,6 +116,22 @@ class LedgerRepository(
             }
             lines.sortedByDescending { it.at }
         }
+
+    /**
+     * What [personId] owes the user (positive) leaving out [excluding], the transaction being
+     * edited, so the editor can show the balance before and after it.
+     */
+    suspend fun balanceWithout(personId: Long, excluding: TransactionEntity?): Long {
+        val balance = ledger.balance(personId)?.balancePaise ?: 0L
+        if (excluding == null || excluding.isDeleted) return balance
+        val own = if ((excluding.ledgerPayeeId ?: excluding.payeeId) == personId) {
+            KindRules.ledgerEffect(excluding.kind, excluding.direction, excluding.amountPaise)
+        } else {
+            0L
+        }
+        val split = ledger.splitsOf(excluding.id).filter { it.payeeId == personId }.sumOf { it.amountPaise }
+        return balance - own - split
+    }
 
     /** Someone who owed (or was owed) before FinClave knew: "Rahul owes me ₹500". [amountPaise] positive = they owe the user. */
     suspend fun addOpening(name: String, amountPaise: Long, note: String?): Long? {

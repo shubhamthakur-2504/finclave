@@ -143,6 +143,7 @@ data class PayeeAliasEntity(
         Index("account_id"),
         Index("payee_id"),
         Index("category_id"),
+        Index("ledger_payee_id"),
     ],
 )
 data class TransactionEntity(
@@ -183,6 +184,13 @@ data class TransactionEntity(
      * rest counts as the user's spending; the split part is owed back to them.
      */
     @ColumnInfo(name = "split_paise", defaultValue = "0") val splitPaise: Long = 0,
+    /**
+     * For a loan or repayment: the person it is owed by or to, when that isn't who the money went
+     * to or came from. A phone recharge paid to Jio for Sumit is a loan to Sumit; a cousin paying
+     * back her brother's loan is his repayment. Null means the payee. No foreign key (adding one
+     * means rebuilding the table): merging payees moves it, and payees are only deleted by a merge.
+     */
+    @ColumnInfo(name = "ledger_payee_id") val ledgerPayeeId: Long? = null,
 )
 
 /** "₹300 of this dinner was Rahul's": a share of a payment the user made that someone owes back. */
